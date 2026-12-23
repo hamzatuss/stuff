@@ -730,6 +730,149 @@ local function initialize()
             end
         end
     end))
+    local vehicles = window:CreateTab({name = "Vehicles"})
+    local vehicleStorage = RS:FindFirstChild("INTERACT_Assets")
+        and RS.INTERACT_Assets:FindFirstChild("VehicleStorage")
+    local vehicleNames, vehicleByName = {}, {}
+    if vehicleStorage then
+        for _, vehicle in vehicleStorage:GetChildren() do
+            vehicleNames[#vehicleNames + 1], vehicleByName[vehicle.Name] = vehicle.Name, vehicle
+        end
+        table.sort(vehicleNames)
+    end
+    local selectedVehicle = vehicleNames[1]
+    local vehicleStatus = "No vehicle templates found"
+    local vehicleConsole
+    local spawnNearMe = true
+    if #vehicleNames > 0 then
+        vehicles:CreateDropdown({name = "Vehicle", options = vehicleNames, value = selectedVehicle,
+            flag = "VehicleName", callback = function(v) selectedVehicle = type(v) == "table" and v[1] or v end})
+        vehicles:CreateToggle({name = "Spawn near me", value = spawnNearMe, flag = "VehicleNearMe",
+            callback = function(v) spawnNearMe = v end})
+        vehicles:CreateButton({name = "Spawn vehicle", callback = function()
+            local template = vehicleByName[selectedVehicle]
+            local interact = workspace:FindFirstChild("INTERACT_Workspace")
+            local interactables = interact and interact:FindFirstChild("Interactables")
+            local spawner = interactables and interactables:FindFirstChild("VehicleSpawner_Military")
+            local assets = RS:FindFirstChild("INTERACT_Assets")
+            local events = assets and assets:FindFirstChild("Events")
+            local jolt = events and events:FindFirstChild("Jolt")
+            local reliable = jolt and jolt:FindFirstChild("Utils") and jolt.Utils:FindFirstChild("Remotes")
+            reliable = reliable and reliable:FindFirstChild("Jolt_Reliable")
+            if not template or not spawner or not reliable then
+                vehicleStatus = "Vehicle system unavailable"
+                return
+            end
+            -- This is the captured ACS/INTERACT command. Its transform is fixed
+            -- as a fallback. Prefer Jolt's public channel API when available so
+            -- the serializer builds a fresh payload from the current CFrame.
+            local ok, err = pcall(function()
+                local interactAssets = RS:FindFirstChild("INTERACT_Assets")
+                local eventsFolder = interactAssets and interactAssets:FindFirstChild("Events")
+                local joltModule = eventsFolder and eventsFolder:FindFirstChild("Jolt")
+                local root = localPlayer.Character and localPlayer.Character:FindFirstChild("HumanoidRootPart")
+                if spawnNearMe and joltModule and root then
+                    local jolt = require(joltModule)
+                    local channel = jolt.Client("VehicleSpawn")
+                    local spawnCFrame = spawnNearMe
+                        and (root.CFrame + root.CFrame.LookVector * 30 + Vector3.new(0, 3, 0))
+                        or spawner:GetPivot()
+                    local configuredPosition, configuredSize, configuredObject
+                    for _, item in localPlayer.PlayerGui:GetDescendants() do
+                        if item.Name == "SpawnPos" and item:IsA("CFrameValue") then configuredPosition = item.Value end
+                        if item.Name == "SpawnSize" and item:IsA("Vector3Value") then configuredSize = item.Value end
+                        if item.Name == "Spawner" and item:IsA("ObjectValue") then configuredObject = item.Value end
+                    end
+                    local requestPosition = spawnNearMe and spawnCFrame or configuredPosition or spawner:GetPivot()
+                    local requestSize = configuredSize or spawner:GetExtentsSize()
+                    local requestObject = configuredObject or spawner
+                    local paintName = "Default"
+                    local scripts = template:FindFirstChild("Scripts")
+                    local colors = scripts and scripts:FindFirstChild("RandomizerColors")
+                    local firstColor = colors and colors:GetChildren()[1]
+                    if firstColor then paintName = firstColor.Name end
+                    local invokeOK, result = pcall(function()
+                        return channel:Invoke("Spawn", template, {
+                            Position = requestPosition,
+                            Size = requestSize,
+                            Object = requestObject
+                        }, paintName)
+                    end)
+                    if invokeOK and result == false then
+                        error("VehicleSpawn rejected the request")
+                    elseif not invokeOK then
+                        vehicleStatus = "Spawn sent (server response decode failed)"
+                    end
+                else
+                    reliable:FireServer(buffer.fromstring("\fVehicleSpawn\133\017\004\024\005Spawn\f\001\016\024\004Size\006\000\000\224A\000\000\128@\000\000\128A\024\006Object\f\002\024\bPosition\a\1382\129E\030\000\006B\247MEE\000\000\000\000\000\000\128\191\000\000\000\000\170\225c?\000\000"), {template, spawner})
+                end
+            end)
+            vehicleStatus = ok and ("Spawn requested: " .. selectedVehicle) or ("Spawn failed: " .. tostring(err))
+            if vehicleConsole then vehicleConsole:Set(vehicleStatus) end
+        end})
+    end
+    vehicleConsole = vehicles:CreateConsole({name = "Vehicle status", height = 70, text = vehicleStatus})
+    local explosionTab = window:CreateTab({name = "Click Explosion"})
+    local clickExplosion = false
+    local explosionRadius = 12
+    explosionTab:CreateToggle({name = "Click explosion", value = false, flag = "ClickExplosion",
+        callback = function(v) clickExplosion = v end})
+    explosionTab:CreateSlider({name = "Explosion radius", range = {4, 40}, increment = 2,
+        value = explosionRadius, suffix = " studs", flag = "ExplosionRadius",
+        callback = function(v) explosionRadius = v end})
+    explosionTab:CreateConsole({name = "Explosion status", height = 70,
+        text = "Visual-only; enable the toggle, then click a surface."})
+    table.insert(connections, UIS.InputBegan:Connect(function(input, processed)
+        if processed or not clickExplosion or UIS:GetFocusedTextBox()
+            or input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+        local camera = workspace.CurrentCamera
+        if not camera then return end
+        local ray = camera:ScreenPointToRay(input.Position.X, input.Position.Y)
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances = {localPlayer.Character, camera}
+        local hit = workspace:Raycast(ray.Origin, ray.Direction * 2000, params)
+        if not hit then return end
+        local serverSent = false
+        local gunSys = RS:FindFirstChild("GunSys")
+        local service = gunSys and gunSys:FindFirstChild("Service")
+        local namespace = service and service:FindFirstChild("acs_namespace")
+        local backpack = localPlayer:FindFirstChild("Backpack")
+        local setting = (localPlayer.Character and localPlayer.Character:FindFirstChild("RPG-7V3"))
+            or (backpack and backpack:FindFirstChild("RPG-7V3"))
+        if namespace and setting then
+            local ok = pcall(function()
+                local acs = require(namespace)
+                local impactPosition = hit.Position - hit.Normal * 0.25
+                local worldFrame = CFrame.new(impactPosition, impactPosition + hit.Normal)
+                local targetFrame = hit.Instance == workspace.Terrain
+                    and worldFrame
+                    or hit.Instance.CFrame:Inverse() * worldFrame
+                acs.explosive.send({
+                    bulletpower = math.max(1, explosionRadius / 12),
+                    hitpart = hit.Instance,
+                    offset = targetFrame,
+                    material = hit.Material.Value,
+                    setting = setting,
+                    bulletcf = camera.CFrame,
+                    volo = Vector3.zero,
+                    pos = impactPosition,
+                    norm = hit.Normal,
+                    hitype = "Hit",
+                    explosive = true
+                })
+            end)
+            serverSent = ok
+        end
+        if not serverSent then
+            local explosion = Instance.new("Explosion")
+            explosion.Position = hit.Position
+            explosion.BlastRadius = explosionRadius
+            explosion.BlastPressure = 0
+            explosion.DestroyJointRadiusPercent = 0
+            explosion.Parent = workspace
+        end
+    end))
     local activity = window:CreateTab({name = "Activity"})
     dashboard = activity:CreateConsole({name = "Live status", height = 155, text = "Starting"})
     activity:CreateButton({name = "Reset counters", callback = function()
