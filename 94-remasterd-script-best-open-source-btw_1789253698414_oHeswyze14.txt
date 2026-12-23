@@ -347,7 +347,7 @@ local function localShot(origin, direction, speed, behavior, replicatedSettings)
 end
 local function applyShotModifiers(behavior)
     if not M.wallPenetration then return false end
-    local power = math.clamp(tonumber(M.wallPower) or 100, 1, 250)
+    local power = math.clamp(tonumber(M.wallPower) or 100, 1, 5000)
     M.wallPower = power
     behavior.BulletPenetration = power
     M.penetrationShots += 1
@@ -685,10 +685,47 @@ local function initialize()
         value = M.fireRPM, suffix = " RPM", flag = "FireRPM", callback = function(v) M.fireRPM = v end})
     local holdToggle = weapons:CreateToggle({name = "Hold mouse to fire — guns / RPG", value = false,
         flag = "HoldToFire", callback = function(v) fireFault = nil; M.holdToFire = v end})
-    weapons:CreateToggle({name = "Shoot through walls — guns", value = false,
+    weapons:CreateToggle({name = "Shoot through walls / vehicles — guns", value = false,
         flag = "WallPenetration", callback = function(v) M.wallPenetration = v end})
-    weapons:CreateSlider({name = "Wall penetration strength", range = {1, 250}, increment = 5,
+    weapons:CreateSlider({name = "Wall / vehicle penetration strength", range = {1, 5000}, increment = 25,
         value = M.wallPower, suffix = " power", flag = "WallPower", callback = function(v) M.wallPower = v end})
+    local damageTab = window:CreateTab({name = "Damage Test"})
+    local damagePlayers, damageByName = {"None"}, {}
+    for _, player in Players:GetPlayers() do
+        if player ~= localPlayer then
+            damagePlayers[#damagePlayers + 1], damageByName[player.Name] = player.Name, player
+        end
+    end
+    table.sort(damagePlayers)
+    local selectedDamagePlayer = "None"
+    local damageAmount = 100
+    local damageStatus = "Select a player"
+    local damageConsole
+    damageTab:CreateDropdown({name = "Target player", options = damagePlayers, value = selectedDamagePlayer,
+        flag = "DamageTarget", callback = function(v) selectedDamagePlayer = type(v) == "table" and v[1] or v end})
+    damageTab:CreateSlider({name = "Damage", range = {1, 1000}, increment = 1, value = damageAmount,
+        flag = "DamageAmount", callback = function(v) damageAmount = v end})
+    damageTab:CreateButton({name = "Send damage test", callback = function()
+        local target = damageByName[selectedDamagePlayer]
+        local character = target and target.Character
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        local namespace = RS:FindFirstChild("GunSys")
+            and RS.GunSys:FindFirstChild("Service")
+            and RS.GunSys.Service:FindFirstChild("acs_namespace")
+        if not target or not humanoid or humanoid.Health <= 0 or not root or not namespace then
+            damageStatus = "Target or ACS damage service unavailable"
+        else
+            local ok, err = pcall(function()
+                local acs = require(namespace)
+                acs.hurt.send({human = humanoid, root = root, damage = damageAmount})
+            end)
+            damageStatus = ok and ("Damage request sent: " .. target.Name .. " / " .. math.floor(damageAmount))
+                or ("Damage request failed: " .. tostring(err))
+        end
+        if damageConsole then damageConsole:Set(damageStatus) end
+    end})
+    damageConsole = damageTab:CreateConsole({name = "Damage status", height = 70, text = damageStatus})
     local ammoConsole = weapons:CreateConsole({name = "Weapon status", height = 110,
         text = "RPG no reload restores the round and chamber between shots. Normal firing cooldown remains."})
     local ammoElapsed = 0
