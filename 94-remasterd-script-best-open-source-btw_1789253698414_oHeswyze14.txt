@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.4"
+local SCRIPT_VERSION = "v1.0.5"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -1086,8 +1086,32 @@ local function initialize()
         local service = gunSys and gunSys:FindFirstChild("Service")
         local namespace = service and service:FindFirstChild("acs_namespace")
         local backpack = localPlayer:FindFirstChild("Backpack")
-        local setting = (localPlayer.Character and localPlayer.Character:FindFirstChild("RPG-7V3"))
-            or (backpack and backpack:FindFirstChild("RPG-7V3"))
+        local character = localPlayer.Character
+        local equipped = character and character:FindFirstChildOfClass("Tool")
+        local function isExplosionTool(tool)
+            if not tool or not tool:IsA("Tool") or not tool:FindFirstChild("ACS_Modulo") then return false end
+            local name = string.upper(tool.Name)
+            return string.find(name, "RPG", 1, true) or string.find(name, "GRENADE", 1, true)
+                or string.find(name, "LAUNCHER", 1, true) or string.find(name, "BAZOOKA", 1, true)
+                or string.find(name, "PANZER", 1, true) or string.find(name, "M79", 1, true)
+                or string.find(name, "M203", 1, true) or string.find(name, "AT4", 1, true)
+                or string.find(name, "LAW", 1, true)
+        end
+        local setting
+        if isExplosionTool(equipped) then
+            setting = equipped
+        elseif backpack then
+            for _, tool in ipairs(backpack:GetChildren()) do
+                if isExplosionTool(tool) then setting = tool; break end
+            end
+        end
+        -- If a custom launcher has an unrecognised name, still use the equipped ACS tool.
+        setting = setting or (equipped and equipped:FindFirstChild("ACS_Modulo") and equipped)
+        if not setting and backpack then
+            for _, tool in ipairs(backpack:GetChildren()) do
+                if tool:IsA("Tool") and tool:FindFirstChild("ACS_Modulo") then setting = tool; break end
+            end
+        end
         if namespace and setting then
             local ok = pcall(function()
                 local acs = require(namespace)
