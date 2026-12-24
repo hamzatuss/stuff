@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.1"
+local SCRIPT_VERSION = "v1.0.2"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -773,6 +773,65 @@ local function initialize()
         if damageConsole then damageConsole:Set(damageStatus) end
     end})
     damageConsole = damageTab:CreateConsole({name = "Damage status", height = 70, text = damageStatus})
+    local utilityTab = window:CreateTab({name = "Utilities"})
+    local instantReanimateEnabled = false
+    local instantReanimateOriginalHold = {}
+    local instantReanimateStatus = "Instant reanimate is off."
+    local instantReanimateConsole
+    local function isReanimatePrompt(prompt)
+        local text = (prompt.Name .. " " .. prompt.ActionText .. " " .. prompt.ObjectText):lower()
+        return text:find("reanim", 1, true) or text:find("reviv", 1, true)
+            or text:find("resusc", 1, true) or text:find("incap", 1, true)
+            or text:find("downed", 1, true)
+    end
+    local function applyInstantReanimatePrompt(prompt)
+        if not instantReanimateEnabled or not prompt:IsA("ProximityPrompt") or not isReanimatePrompt(prompt) then return false end
+        if instantReanimateOriginalHold[prompt] == nil then
+            instantReanimateOriginalHold[prompt] = prompt.HoldDuration
+        end
+        local ok = pcall(function() prompt.HoldDuration = 0 end)
+        return ok
+    end
+    local function refreshInstantReanimatePrompts()
+        local changed = 0
+        for _, instance in ipairs(workspace:GetDescendants()) do
+            if instance:IsA("ProximityPrompt") and applyInstantReanimatePrompt(instance) then
+                changed += 1
+            end
+        end
+        instantReanimateStatus = changed > 0
+            and ("Instant reanimate applied to " .. changed .. " prompt(s).")
+            or "Waiting for a reanimate/revive prompt to appear."
+        if instantReanimateConsole then instantReanimateConsole:Set(instantReanimateStatus) end
+    end
+    utilityTab:CreateToggle({name = "Instant reanimate", value = false, flag = "InstantReanimate",
+        callback = function(v)
+            instantReanimateEnabled = v
+            if v then
+                refreshInstantReanimatePrompts()
+            else
+                for prompt, holdDuration in pairs(instantReanimateOriginalHold) do
+                    if prompt.Parent then pcall(function() prompt.HoldDuration = holdDuration end) end
+                end
+                table.clear(instantReanimateOriginalHold)
+                instantReanimateStatus = "Instant reanimate is off."
+                if instantReanimateConsole then instantReanimateConsole:Set(instantReanimateStatus) end
+            end
+        end})
+    instantReanimateConsole = utilityTab:CreateConsole({name = "Reanimate status", height = 60, text = instantReanimateStatus})
+    table.insert(connections, workspace.DescendantAdded:Connect(function(instance)
+        if instance:IsA("ProximityPrompt") and instantReanimateEnabled then
+            task.defer(function()
+                if applyInstantReanimatePrompt(instance) and instantReanimateConsole then
+                    instantReanimateStatus = "Instant reanimate applied to a new prompt."
+                    instantReanimateConsole:Set(instantReanimateStatus)
+                end
+            end)
+        end
+    end))
+    table.insert(connections, workspace.DescendantRemoving:Connect(function(instance)
+        instantReanimateOriginalHold[instance] = nil
+    end))
     local deathClickEnabled = false
     local deathClickStatus = "Enable the toggle, then click a player."
     local deathClickConsole
