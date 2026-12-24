@@ -159,6 +159,7 @@ local connections, records, allDrawings = {}, {}, {}
 local window, dashboard, handler, original, wrapper
 local circle, targetDot
 local restoreFireControls = function() end
+local godmodeCleanup = function() end
 local ammoFault, fireFault
 local function normalizePart(value)
     local part = type(value) == "table" and value[1] or value
@@ -198,6 +199,9 @@ function M.stop()
     M.stopped, M.silent, M.esp, M.infiniteAmmo = true, false, false, false
     M.rpgNoReload = false
     M.customFireRate, M.holdToFire, M.wallPenetration = false, false, false
+    M.godmode = false
+    pcall(godmodeCleanup)
+    godmodeCleanup = function() end
     for _, c in connections do pcall(function() c:Disconnect() end) end
     table.clear(connections)
     pcall(restoreFireControls)
@@ -782,6 +786,66 @@ local function initialize()
             if deathClickConsole then deathClickConsole:Set(deathClickStatus) end
         end})
     deathClickConsole = damageTab:CreateConsole({name = "Death click status", height = 60, text = deathClickStatus})
+    local godmodeEnabled = false
+    local godmodeTargetHealth = 1000000
+    local godmodeHumanoid
+    local godmodeHealthConnection
+    local godmodeOriginalMax, godmodeOriginalHealth
+    local function disarmGodmode(restore)
+        if godmodeHealthConnection then
+            pcall(function() godmodeHealthConnection:Disconnect() end)
+            godmodeHealthConnection = nil
+        end
+        if restore and godmodeHumanoid and godmodeHumanoid.Parent then
+            pcall(function()
+                godmodeHumanoid.MaxHealth = godmodeOriginalMax or 100
+                godmodeHumanoid.Health = math.clamp(godmodeOriginalHealth or godmodeHumanoid.MaxHealth, 0, godmodeHumanoid.MaxHealth)
+            end)
+        end
+        godmodeHumanoid = nil
+        godmodeOriginalMax, godmodeOriginalHealth = nil, nil
+    end
+    local function reinforceGodmode()
+        local humanoid = godmodeHumanoid
+        if not godmodeEnabled or not humanoid or not humanoid.Parent then return end
+        pcall(function()
+            if humanoid.MaxHealth < godmodeTargetHealth then humanoid.MaxHealth = godmodeTargetHealth end
+            if humanoid.Health < godmodeTargetHealth then humanoid.Health = godmodeTargetHealth end
+        end)
+    end
+    local function armGodmode(character)
+        disarmGodmode(false)
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        if not humanoid then return end
+        godmodeHumanoid = humanoid
+        godmodeOriginalMax, godmodeOriginalHealth = humanoid.MaxHealth, humanoid.Health
+        godmodeHealthConnection = humanoid.HealthChanged:Connect(reinforceGodmode)
+        table.insert(connections, godmodeHealthConnection)
+        reinforceGodmode()
+    end
+    godmodeCleanup = function()
+        godmodeEnabled = false
+        disarmGodmode(true)
+    end
+    local godmodeStatus = "Client health shield is off."
+    local godmodeConsole
+    damageTab:CreateToggle({name = "Godmode (ACS health shield)", value = false, flag = "Godmode",
+        callback = function(v)
+            godmodeEnabled = v
+            M.godmode = v
+            if v then
+                godmodeStatus = "Health shield enabled. It restores ACS health changes locally."
+                armGodmode(localPlayer.Character)
+            else
+                godmodeStatus = "Client health shield is off."
+                disarmGodmode(true)
+            end
+            if godmodeConsole then godmodeConsole:Set(godmodeStatus) end
+        end})
+    godmodeConsole = damageTab:CreateConsole({name = "Godmode status", height = 60, text = godmodeStatus})
+    table.insert(connections, localPlayer.CharacterAdded:Connect(function(character)
+        if godmodeEnabled then task.defer(armGodmode, character) end
+    end))
     table.insert(connections, UIS.InputBegan:Connect(function(input, processed)
         if processed or not deathClickEnabled or UIS:GetFocusedTextBox()
             or input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
@@ -819,6 +883,7 @@ local function initialize()
     table.insert(connections, RunService.Heartbeat:Connect(function(dt)
         if M.stopped then return end
         if window.unloaded then M.stop(); return end
+        if godmodeEnabled then reinforceGodmode() end
         local fireOK, fireError = pcall(updateFireControls)
         if not fireOK then
             M.customFireRate, M.holdToFire = false, false
