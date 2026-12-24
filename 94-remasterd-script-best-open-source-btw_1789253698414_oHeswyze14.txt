@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.6"
+local SCRIPT_VERSION = "v1.0.7"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -165,6 +165,31 @@ local cameraThirdPerson = false
 local cameraUnlockZoom = false
 local cameraOriginalCaptured = false
 local cameraOriginalMode, cameraOriginalMinZoom, cameraOriginalMaxZoom
+local hiddenViewmodelParts = {}
+local function viewmodelRoot()
+    local cameraFolder = workspace:FindFirstChild("Camera")
+    return cameraFolder and cameraFolder:FindFirstChild("view_model")
+end
+local function hideViewmodel()
+    local viewmodel = viewmodelRoot()
+    if not viewmodel then return end
+    for _, instance in ipairs(viewmodel:GetDescendants()) do
+        if instance:IsA("BasePart") then
+            if hiddenViewmodelParts[instance] == nil then
+                hiddenViewmodelParts[instance] = instance.LocalTransparencyModifier
+            end
+            instance.LocalTransparencyModifier = 1
+        end
+    end
+end
+local function restoreViewmodel()
+    for instance, transparency in pairs(hiddenViewmodelParts) do
+        if instance.Parent then
+            pcall(function() instance.LocalTransparencyModifier = transparency end)
+        end
+    end
+    table.clear(hiddenViewmodelParts)
+end
 local function captureCameraSettings()
     if cameraOriginalCaptured then return true end
     local ok = pcall(function()
@@ -176,15 +201,18 @@ local function captureCameraSettings()
     return ok
 end
 local function restoreCameraSettings()
-    if not cameraOriginalCaptured then return end
-    pcall(function()
-        localPlayer.CameraMode = cameraOriginalMode
-        localPlayer.CameraMinZoomDistance = cameraOriginalMinZoom
-        localPlayer.CameraMaxZoomDistance = cameraOriginalMaxZoom
-    end)
+    if cameraOriginalCaptured then
+        pcall(function()
+            localPlayer.CameraMode = cameraOriginalMode
+            localPlayer.CameraMinZoomDistance = cameraOriginalMinZoom
+            localPlayer.CameraMaxZoomDistance = cameraOriginalMaxZoom
+        end)
+    end
+    restoreViewmodel()
     cameraOriginalCaptured = false
 end
 local function applyCameraSettings()
+    if cameraThirdPerson then hideViewmodel() else restoreViewmodel() end
     if not (cameraThirdPerson or cameraUnlockZoom) then return end
     if not captureCameraSettings() then return end
     pcall(function()
@@ -814,9 +842,9 @@ local function initialize()
         if cameraThirdPerson or cameraUnlockZoom then
             applyCameraSettings()
             if cameraThirdPerson and cameraUnlockZoom then
-                cameraStatus = "Third person forced; extended zoom enabled."
+                cameraStatus = "Third person forced; viewmodel hidden; extended zoom enabled."
             elseif cameraThirdPerson then
-                cameraStatus = "Third person forced while equipped."
+                cameraStatus = "Third person forced; viewmodel hidden."
             else
                 cameraStatus = "Extended zoom enabled."
             end
