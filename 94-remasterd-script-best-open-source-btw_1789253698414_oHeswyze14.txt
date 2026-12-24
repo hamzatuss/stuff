@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.0"
+local SCRIPT_VERSION = "v1.0.1"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -161,7 +161,6 @@ local connections, records, allDrawings = {}, {}, {}
 local window, dashboard, handler, original, wrapper
 local circle, targetDot
 local restoreFireControls = function() end
-local godmodeCleanup = function() end
 local ammoFault, fireFault
 local function normalizePart(value)
     local part = type(value) == "table" and value[1] or value
@@ -201,9 +200,6 @@ function M.stop()
     M.stopped, M.silent, M.esp, M.infiniteAmmo = true, false, false, false
     M.rpgNoReload = false
     M.customFireRate, M.holdToFire, M.wallPenetration = false, false, false
-    M.godmode = false
-    pcall(godmodeCleanup)
-    godmodeCleanup = function() end
     for _, c in connections do pcall(function() c:Disconnect() end) end
     table.clear(connections)
     pcall(restoreFireControls)
@@ -788,94 +784,6 @@ local function initialize()
             if deathClickConsole then deathClickConsole:Set(deathClickStatus) end
         end})
     deathClickConsole = damageTab:CreateConsole({name = "Death click status", height = 60, text = deathClickStatus})
-    local godmodeEnabled = false
-    local godmodeTargetHealth = 1000000
-    local godmodeHumanoid
-    local godmodeHealthConnection
-    local godmodeDisabledDeathConnections = {}
-    local godmodeOriginalMax, godmodeOriginalHealth
-    local function suppressGodmodeDeathCallbacks()
-        if not godmodeHumanoid or type(getconnections) ~= "function" then return end
-        local ok, deathConnections = pcall(function() return getconnections(godmodeHumanoid.Died) end)
-        if not ok then return end
-        for _, connection in ipairs(deathConnections) do
-            local alreadyDisabled = false
-            for _, disabledConnection in ipairs(godmodeDisabledDeathConnections) do
-                if disabledConnection == connection then
-                    alreadyDisabled = true
-                    break
-                end
-            end
-            if not alreadyDisabled then
-                local disabled = pcall(function() connection:Disable() end)
-                if disabled then table.insert(godmodeDisabledDeathConnections, connection) end
-            end
-        end
-    end
-    local function disarmGodmode(restore)
-        if godmodeHealthConnection then
-            pcall(function() godmodeHealthConnection:Disconnect() end)
-            godmodeHealthConnection = nil
-        end
-        for _, connection in ipairs(godmodeDisabledDeathConnections) do
-            pcall(function() connection:Enable() end)
-        end
-        table.clear(godmodeDisabledDeathConnections)
-        if restore and godmodeHumanoid and godmodeHumanoid.Parent then
-            pcall(function()
-                local maxHealth = godmodeOriginalMax or 100
-                local health = math.clamp(godmodeOriginalHealth or maxHealth, 0, maxHealth)
-                godmodeHumanoid.Health = health
-                godmodeHumanoid.MaxHealth = maxHealth
-                godmodeHumanoid.Health = health
-            end)
-        end
-        godmodeHumanoid = nil
-        godmodeOriginalMax, godmodeOriginalHealth = nil, nil
-    end
-    local function reinforceGodmode()
-        local humanoid = godmodeHumanoid
-        if not godmodeEnabled or not humanoid or not humanoid.Parent then return end
-        suppressGodmodeDeathCallbacks()
-        pcall(function()
-            if humanoid.MaxHealth < godmodeTargetHealth then humanoid.MaxHealth = godmodeTargetHealth end
-            if humanoid.Health < godmodeTargetHealth then humanoid.Health = godmodeTargetHealth end
-        end)
-    end
-    local function armGodmode(character)
-        disarmGodmode(false)
-        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-        if not humanoid then return end
-        godmodeHumanoid = humanoid
-        godmodeOriginalMax, godmodeOriginalHealth = humanoid.MaxHealth, humanoid.Health
-        suppressGodmodeDeathCallbacks()
-        godmodeHealthConnection = humanoid.HealthChanged:Connect(reinforceGodmode)
-        table.insert(connections, godmodeHealthConnection)
-        reinforceGodmode()
-    end
-    godmodeCleanup = function()
-        godmodeEnabled = false
-        disarmGodmode(true)
-    end
-    local godmodeStatus = "Client health shield is off."
-    local godmodeConsole
-    damageTab:CreateToggle({name = "Godmode (ACS health shield)", value = false, flag = "Godmode",
-        callback = function(v)
-            godmodeEnabled = v
-            M.godmode = v
-            if v then
-                godmodeStatus = "Health shield enabled; local death callbacks suppressed."
-                armGodmode(localPlayer.Character)
-            else
-                godmodeStatus = "Client health shield is off."
-                disarmGodmode(true)
-            end
-            if godmodeConsole then godmodeConsole:Set(godmodeStatus) end
-        end})
-    godmodeConsole = damageTab:CreateConsole({name = "Godmode status", height = 60, text = godmodeStatus})
-    table.insert(connections, localPlayer.CharacterAdded:Connect(function(character)
-        if godmodeEnabled then task.defer(armGodmode, character) end
-    end))
     table.insert(connections, UIS.InputBegan:Connect(function(input, processed)
         if processed or not deathClickEnabled or UIS:GetFocusedTextBox()
             or input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
@@ -913,7 +821,6 @@ local function initialize()
     table.insert(connections, RunService.Heartbeat:Connect(function(dt)
         if M.stopped then return end
         if window.unloaded then M.stop(); return end
-        if godmodeEnabled then reinforceGodmode() end
         local fireOK, fireError = pcall(updateFireControls)
         if not fireOK then
             M.customFireRate, M.holdToFire = false, false
