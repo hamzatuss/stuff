@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.10"
+local SCRIPT_VERSION = "v1.0.11"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -161,6 +161,7 @@ local connections, records, allDrawings = {}, {}, {}
 local window, dashboard, handler, original, wrapper
 local circle, targetDot
 local restoreFireControls = function() end
+local stopAutoShoot = function() end
 local cameraThirdPerson = false
 local cameraUnlockZoom = false
 local cameraOriginalCaptured = false
@@ -368,6 +369,7 @@ function M.stop()
     for _, c in connections do pcall(function() c:Disconnect() end) end
     table.clear(connections)
     pcall(restoreFireControls)
+    pcall(stopAutoShoot)
     pcall(restoreCameraSettings)
     pcall(restoreAntiAim)
     pcall(function() RunService:UnbindFromRenderStep(antiAimRenderName) end)
@@ -472,13 +474,14 @@ local function lineClear(origin, position, enemy)
     end
     return false
 end
-local function selectTarget(origin)
+local function selectTarget(origin, forceVisibility)
     local camera = workspace.CurrentCamera
     local myChar = localPlayer.Character
     local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
     if not camera or not myHum or myHum.Health <= 0 then return nil end
     if localPlayer.Team and localPlayer.Team.Name == "Choosing" then return nil end
     local center = camera.ViewportSize / 2
+    local visibilityRequired = forceVisibility == nil and M.visibility or forceVisibility
     local candidates = {}
     for p in records do
         local c, _, root = validPlayer(p, true)
@@ -500,7 +503,11 @@ local function selectTarget(origin)
         return a.score < b.score
     end)
     for _, candidate in candidates do
-        if M.wallPenetration or not M.visibility or lineClear(origin, candidate.part.Position, candidate.character) then return candidate end
+        if not visibilityRequired
+            or (M.wallPenetration and forceVisibility ~= true)
+            or lineClear(origin, candidate.part.Position, candidate.character) then
+            return candidate
+        end
     end
     return nil
 end
@@ -803,6 +810,77 @@ local function updateFireControls()
         M.customFireRate and tostring(M.fireRPM) .. " RPM requested" or "Normal rate", b.settings.Mode)
 end
 M.updateFireControls = updateFireControls
+local autoShootEnabled = false
+local autoShootVisibility = true
+local autoShootActive = false
+local autoShootEnvironment
+local autoShootNext = 0
+local autoShootToggle
+local function currentShootEnvironment()
+    local character = localPlayer.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local weapon = character and character:FindFirstChildOfClass("Tool")
+    local saude = character and character:FindFirstChild("Saude")
+    local client = saude and saude:FindFirstChild("ACS_Client")
+    if not humanoid or humanoid.Health <= 0 or not weapon or not client then return nil end
+    local ok, environment = pcall(getsenv, client)
+    if not ok or type(environment) ~= "table" or not environment.Equipped
+        or type(environment.Shoot) ~= "function" then return nil end
+    return environment
+end
+stopAutoShoot = function()
+    if autoShootActive and autoShootEnvironment and type(autoShootEnvironment.StopShooting) == "function" then
+        pcall(autoShootEnvironment.StopShooting)
+    end
+    autoShootActive, autoShootEnvironment, autoShootNext = false, nil, 0
+end
+local function updateAutoShoot()
+    if not autoShootEnabled or M.stopped or UIS:GetFocusedTextBox() or (M.requireADS and not adsActive()) then
+        stopAutoShoot()
+        return
+    end
+    local camera = workspace.CurrentCamera
+    if not camera then stopAutoShoot(); return end
+    local candidate = selectTarget(camera.CFrame.Position, autoShootVisibility)
+    if not candidate then
+        stopAutoShoot()
+        return
+    end
+    local environment = currentShootEnvironment()
+    if not environment then
+        stopAutoShoot()
+        return
+    end
+    if autoShootEnvironment and autoShootEnvironment ~= environment then stopAutoShoot() end
+    local now = os.clock()
+    local mode = type(environment.Settings) == "table" and environment.Settings.Mode or "Semi"
+    if mode == "Auto" then
+        if not autoShootActive then
+            local ok, err = pcall(environment.Shoot)
+            if not ok then
+                M.errors += 1
+                M.lastError = "Auto-shoot: " .. tostring(err)
+                autoShootEnabled = false
+                if autoShootToggle then autoShootToggle:Set(false, true) end
+                stopAutoShoot()
+                return
+            end
+            autoShootActive, autoShootEnvironment = true, environment
+        end
+    elseif now >= autoShootNext then
+        local ok, err = pcall(environment.Shoot)
+        if not ok then
+            M.errors += 1
+            M.lastError = "Auto-shoot: " .. tostring(err)
+            autoShootEnabled = false
+            if autoShootToggle then autoShootToggle:Set(false, true) end
+            stopAutoShoot()
+            return
+        end
+        autoShootEnvironment, autoShootNext = environment, now + 0.12
+    end
+    M.targetName = candidate.player.Name
+end
 local function initialize()
     local Rayfield = loadstring(game:HttpGet("https://sirius.menu/gen2"))()
     window = Rayfield:CreateWindow({
@@ -831,6 +909,13 @@ local function initialize()
     esp:CreateColorPicker({name = "Teammate color", color = M.allyColor, flag = "AllyColor", callback = function(v) M.allyColor = v end})
     local aim = window:CreateTab({name = "Silent Aim"})
     local aimToggle = aim:CreateToggle({name = "Silent aim (V)", value = M.silent, flag = "SilentAim", callback = function(v) M.silent = v end})
+    autoShootToggle = aim:CreateToggle({name = "Auto-shoot inside aim FOV", value = false, flag = "AutoShoot",
+        callback = function(v)
+            autoShootEnabled = v
+            if not v then stopAutoShoot() end
+        end})
+    aim:CreateToggle({name = "Auto-shoot visibility check", value = autoShootVisibility, flag = "AutoShootVisibility",
+        callback = function(v) autoShootVisibility = v end})
     aim:CreateDropdown({name = "Target part", options = {"Head", "Torso", "HumanoidRootPart"},
         value = M.targetPart, flag = "AimPart", callback = function(v) M.targetPart = normalizePart(v) end})
     aim:CreateSlider({name = "Aim radius", range = {25, 600}, increment = 5, value = M.radius,
@@ -1430,6 +1515,14 @@ local function initialize()
             if espElapsed >= espInterval then espElapsed %= espInterval; renderESP(camera) end
             if aimElapsed >= 0.05 then
                 aimElapsed %= 0.05
+                local autoOK, autoError = pcall(updateAutoShoot)
+                if not autoOK then
+                    M.errors += 1
+                    M.lastError = "Auto-shoot: " .. tostring(autoError)
+                    autoShootEnabled = false
+                    pcall(stopAutoShoot)
+                    if autoShootToggle then autoShootToggle:Set(false, true) end
+                end
                 local candidate = M.silent and adsActive() and not UIS:GetFocusedTextBox() and selectTarget(camera.CFrame.Position)
                 M.targetName = candidate and candidate.player.Name or "None"
                 targetDot.Visible = false

@@ -1,6 +1,6 @@
 # 94 Remastered admin toolkit
 
-Current script release: **v1.0.10**
+Current script release: **v1.0.11**
 
 The script's `SCRIPT_VERSION` constant is the source of truth for the menu subtitle and configuration filename. Bump it for each release and create a matching Git tag.
 
@@ -14,3 +14,4 @@ Release v1.0.7 hides the ACS first-person viewmodel while force-third-person is 
 Release v1.0.8 adds a local Anti-Aim tab with configurable yaw/pitch, spin, jitter, and random modifiers.
 Release v1.0.9 applies pitch to the head joint only and adds an optional camera-relative reference mode.
 Release v1.0.10 applies pitch after ACS camera updates to the visible head/arms rig and viewmodel.
+Release v1.0.11 adds FOV-based auto-shooting with an independent visibility-check toggle.
