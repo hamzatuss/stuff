@@ -4,6 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
+local SCRIPT_VERSION = "v1.0.0"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -140,6 +141,7 @@ if keyGui then keyGui:Destroy(); keyGui = nil end
 if not keyUnlocked then return end
 
 local M = {
+    version = SCRIPT_VERSION,
     infiniteAmmo = false, rpgNoReload = false, ammoStatus = "Off", ammoRefills = 0,
     customFireRate = false, fireRPM = 1200, holdToFire = false, fireStatus = "Off",
     wallPenetration = false, wallPower = 100, penetrationShots = 0,
@@ -640,8 +642,8 @@ M.updateFireControls = updateFireControls
 local function initialize()
     local Rayfield = loadstring(game:HttpGet("https://sirius.menu/gen2"))()
     window = Rayfield:CreateWindow({
-        name = "'94 Toolkit", subtitle = "ESP / Silent Aim", sidebarLayout = true,
-        configuration = {autoSave = false, autoLoad = false, fileName = "Remastered94ToolkitV1"}
+        name = "'94 Toolkit", subtitle = "Version " .. SCRIPT_VERSION, sidebarLayout = true,
+        configuration = {autoSave = false, autoLoad = false, fileName = "Remastered94Toolkit_" .. SCRIPT_VERSION:gsub("%.", "_")}
     })
     local esp = window:CreateTab({name = "ESP"})
     local espToggle = esp:CreateToggle({name = "ESP (P)", value = M.esp, flag = "ESP", callback = function(v) M.esp = v end})
