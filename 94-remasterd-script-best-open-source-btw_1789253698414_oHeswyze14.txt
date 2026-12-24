@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.2"
+local SCRIPT_VERSION = "v1.0.3"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -819,6 +819,56 @@ local function initialize()
             end
         end})
     instantReanimateConsole = utilityTab:CreateConsole({name = "Reanimate status", height = 60, text = instantReanimateStatus})
+
+    local instantFlagCaptureEnabled = false
+    local instantFlagCaptureOriginalHold = {}
+    local instantFlagCaptureStatus = "Instant flag capture is off."
+    local instantFlagCaptureConsole
+    local function isFlagCapturePrompt(prompt)
+        local text = (prompt.Name .. " " .. prompt.ActionText .. " " .. prompt.ObjectText .. " " .. prompt:GetFullName()):lower()
+        local mentionsFlag = text:find("flag", 1, true) ~= nil
+        local mentionsCapture = text:find("captur", 1, true) ~= nil
+        local mentionsObjective = text:find("objective", 1, true) ~= nil
+            or text:find("capturepoint", 1, true) ~= nil
+            or text:find("capture point", 1, true) ~= nil
+        local mentionsPost = text:find("post", 1, true) ~= nil
+        return mentionsFlag or (mentionsCapture and (mentionsPost or mentionsObjective))
+    end
+    local function applyInstantFlagCapturePrompt(prompt)
+        if not instantFlagCaptureEnabled or not prompt:IsA("ProximityPrompt") or not isFlagCapturePrompt(prompt) then return false end
+        if instantFlagCaptureOriginalHold[prompt] == nil then
+            instantFlagCaptureOriginalHold[prompt] = prompt.HoldDuration
+        end
+        local ok = pcall(function() prompt.HoldDuration = 0 end)
+        return ok
+    end
+    local function refreshInstantFlagCapturePrompts()
+        local changed = 0
+        for _, instance in ipairs(workspace:GetDescendants()) do
+            if instance:IsA("ProximityPrompt") and applyInstantFlagCapturePrompt(instance) then
+                changed += 1
+            end
+        end
+        instantFlagCaptureStatus = changed > 0
+            and ("Instant flag capture applied to " .. changed .. " prompt(s).")
+            or "Waiting for a flag/capture post to appear."
+        if instantFlagCaptureConsole then instantFlagCaptureConsole:Set(instantFlagCaptureStatus) end
+    end
+    utilityTab:CreateToggle({name = "Instant flag capture", value = false, flag = "InstantFlagCapture",
+        callback = function(v)
+            instantFlagCaptureEnabled = v
+            if v then
+                refreshInstantFlagCapturePrompts()
+            else
+                for prompt, holdDuration in pairs(instantFlagCaptureOriginalHold) do
+                    if prompt.Parent then pcall(function() prompt.HoldDuration = holdDuration end) end
+                end
+                table.clear(instantFlagCaptureOriginalHold)
+                instantFlagCaptureStatus = "Instant flag capture is off."
+                if instantFlagCaptureConsole then instantFlagCaptureConsole:Set(instantFlagCaptureStatus) end
+            end
+        end})
+    instantFlagCaptureConsole = utilityTab:CreateConsole({name = "Flag capture status", height = 60, text = instantFlagCaptureStatus})
     table.insert(connections, workspace.DescendantAdded:Connect(function(instance)
         if instance:IsA("ProximityPrompt") and instantReanimateEnabled then
             task.defer(function()
@@ -828,9 +878,18 @@ local function initialize()
                 end
             end)
         end
+        if instance:IsA("ProximityPrompt") and instantFlagCaptureEnabled then
+            task.defer(function()
+                if applyInstantFlagCapturePrompt(instance) and instantFlagCaptureConsole then
+                    instantFlagCaptureStatus = "Instant flag capture applied to a new prompt."
+                    instantFlagCaptureConsole:Set(instantFlagCaptureStatus)
+                end
+            end)
+        end
     end))
     table.insert(connections, workspace.DescendantRemoving:Connect(function(instance)
         instantReanimateOriginalHold[instance] = nil
+        instantFlagCaptureOriginalHold[instance] = nil
     end))
     local deathClickEnabled = false
     local deathClickStatus = "Enable the toggle, then click a player."
