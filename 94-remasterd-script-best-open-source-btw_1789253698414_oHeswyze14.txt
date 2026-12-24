@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.3"
+local SCRIPT_VERSION = "v1.0.4"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -1059,8 +1059,12 @@ local function initialize()
     local explosionTab = window:CreateTab({name = "Click Explosion"})
     local clickExplosion = false
     local explosionRadius = 12
-    explosionTab:CreateToggle({name = "Click explosion", value = false, flag = "ClickExplosion",
+    local clickExplosionToggle = explosionTab:CreateToggle({name = "Click explosion", value = false, flag = "ClickExplosion",
         callback = function(v) clickExplosion = v end})
+    explosionTab:CreateKeybind({name = "Click explosion key", description = "Press to toggle click-explosion mode.",
+        value = Enum.KeyCode.E, flag = "ClickExplosionKey", callback = function()
+            clickExplosionToggle:Set(not clickExplosion)
+        end})
     explosionTab:CreateSlider({name = "Explosion radius", range = {4, 40}, increment = 2,
         value = explosionRadius, suffix = " studs", flag = "ExplosionRadius",
         callback = function(v) explosionRadius = v end})
