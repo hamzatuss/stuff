@@ -771,6 +771,48 @@ local function initialize()
         if damageConsole then damageConsole:Set(damageStatus) end
     end})
     damageConsole = damageTab:CreateConsole({name = "Damage status", height = 70, text = damageStatus})
+    local deathClickEnabled = false
+    local deathClickStatus = "Enable the toggle, then click a player."
+    local deathClickConsole
+    damageTab:CreateToggle({name = "Death click", value = false, flag = "DeathClick",
+        callback = function(v)
+            deathClickEnabled = v
+            deathClickStatus = v and "Click a player to send a lethal damage request."
+                or "Enable the toggle, then click a player."
+            if deathClickConsole then deathClickConsole:Set(deathClickStatus) end
+        end})
+    deathClickConsole = damageTab:CreateConsole({name = "Death click status", height = 60, text = deathClickStatus})
+    table.insert(connections, UIS.InputBegan:Connect(function(input, processed)
+        if processed or not deathClickEnabled or UIS:GetFocusedTextBox()
+            or input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+        local camera = workspace.CurrentCamera
+        if not camera then return end
+        local ray = camera:ScreenPointToRay(input.Position.X, input.Position.Y)
+        local params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances = {localPlayer.Character, camera}
+        local hit = workspace:Raycast(ray.Origin, ray.Direction * 2000, params)
+        local character = hit and hit.Instance:FindFirstAncestorOfClass("Model")
+        local target = character and Players:GetPlayerFromCharacter(character)
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        local namespace = RS:FindFirstChild("GunSys")
+            and RS.GunSys:FindFirstChild("Service")
+            and RS.GunSys.Service:FindFirstChild("acs_namespace")
+        if not target or target == localPlayer or not humanoid or humanoid.Health <= 0 or not root or not namespace then
+            deathClickStatus = "No living player was clicked, or ACS damage service is unavailable."
+        else
+            local lethalDamage = math.max(humanoid.Health + 1, humanoid.MaxHealth, 1000)
+            local ok, err = pcall(function()
+                local acs = require(namespace)
+                acs.hurt.send({human = humanoid, root = root, damage = lethalDamage})
+            end)
+            deathClickStatus = ok
+                and ("Kill request sent: " .. target.DisplayName .. "  (@" .. target.Name .. ")")
+                or ("Kill request failed: " .. tostring(err))
+        end
+        if deathClickConsole then deathClickConsole:Set(deathClickStatus) end
+    end))
     local ammoConsole = weapons:CreateConsole({name = "Weapon status", height = 110,
         text = "RPG no reload restores the round and chamber between shots. Normal firing cooldown remains."})
     local ammoElapsed = 0
