@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.9"
+local SCRIPT_VERSION = "v1.0.10"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -235,7 +235,8 @@ local antiAimClock = 0
 local antiAimNextRandom = 0
 local antiAimRandomYaw, antiAimRandomPitch = 0, 0
 local antiAimCharacter, antiAimOriginalAutoRotate
-local antiAimNeck, antiAimOriginalNeckTransform
+local antiAimNeck, antiAimOriginalNeckC0
+local antiAimRenderName = "Remastered94ToolkitAntiAim"
 local function findHeadNeck(character)
     for _, joint in character:GetDescendants() do
         if joint:IsA("Motor6D") and joint.Name == "Neck" and joint.Part1 and joint.Part1.Name == "Head" then
@@ -244,8 +245,8 @@ local function findHeadNeck(character)
     end
 end
 local function restoreAntiAim()
-    if antiAimNeck and antiAimNeck.Parent and antiAimOriginalNeckTransform then
-        pcall(function() antiAimNeck.Transform = antiAimOriginalNeckTransform end)
+    if antiAimNeck and antiAimNeck.Parent and antiAimOriginalNeckC0 then
+        pcall(function() antiAimNeck.C0 = antiAimOriginalNeckC0 end)
     end
     if antiAimCharacter then
         local humanoid = antiAimCharacter:FindFirstChildOfClass("Humanoid")
@@ -254,7 +255,7 @@ local function restoreAntiAim()
         end
     end
     antiAimCharacter, antiAimOriginalAutoRotate = nil, nil
-    antiAimNeck, antiAimOriginalNeckTransform = nil, nil
+    antiAimNeck, antiAimOriginalNeckC0 = nil, nil
 end
 local function updateAntiAim(dt)
     if not antiAimEnabled then restoreAntiAim(); return end
@@ -271,7 +272,7 @@ local function updateAntiAim(dt)
     end
     if not antiAimNeck or not antiAimNeck.Parent then
         antiAimNeck = findHeadNeck(character)
-        antiAimOriginalNeckTransform = antiAimNeck and antiAimNeck.Transform or nil
+        antiAimOriginalNeckC0 = antiAimNeck and antiAimNeck.C0 or nil
     end
     humanoid.AutoRotate = false
     antiAimClock += dt
@@ -312,9 +313,16 @@ local function updateAntiAim(dt)
     local pitch = antiAimCameraRelative and (cameraPitch + pitchOffset) or pitchOffset
     pcall(function()
         root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, yaw, 0)
-        if antiAimNeck and antiAimOriginalNeckTransform then
-            -- Pitch is applied only to the head joint; the body/root stays level.
-            antiAimNeck.Transform = antiAimOriginalNeckTransform * CFrame.Angles(-pitch, 0, 0)
+        if antiAimNeck and antiAimOriginalNeckC0 then
+            -- ACS resets Neck.Transform every frame, so offset the visible head joint C0.
+            antiAimNeck.C0 = antiAimOriginalNeckC0 * CFrame.Angles(-pitch, 0, 0)
+        end
+        local cameraFolder = workspace:FindFirstChild("Camera")
+        local viewmodel = cameraFolder and cameraFolder:FindFirstChild("view_model")
+        local viewmodelBase = viewmodel and viewmodel:FindFirstChild("AnimBase")
+        if viewmodelBase and viewmodelBase:IsA("BasePart") and math.abs(pitch) > 0.0001 then
+            -- ACS rebuilds this camera-relative part before our high-priority hook.
+            viewmodelBase.CFrame = viewmodelBase.CFrame * CFrame.Angles(-pitch, 0, 0)
         end
     end)
 end
@@ -362,6 +370,7 @@ function M.stop()
     pcall(restoreFireControls)
     pcall(restoreCameraSettings)
     pcall(restoreAntiAim)
+    pcall(function() RunService:UnbindFromRenderStep(antiAimRenderName) end)
     if handler and wrapper and handler.SimulateProjectile == wrapper then
         pcall(function() handler.SimulateProjectile = original end)
     end
@@ -1400,11 +1409,11 @@ local function initialize()
     wrapper = makeWrapper(original)
     handler.SimulateProjectile = wrapper
     M.status = "ACS adapter installed"
+    RunService:BindToRenderStep(antiAimRenderName, Enum.RenderPriority.Camera.Value + 50, updateAntiAim)
     local espElapsed, aimElapsed, statusElapsed = 0, 0, 0
     table.insert(connections, RunService.RenderStepped:Connect(function(dt)
         if M.stopped then return end
         if window.unloaded then M.stop(); return end
-        updateAntiAim(dt)
         applyCameraSettings()
         local start = os.clock()
         espElapsed += dt; aimElapsed += dt; statusElapsed += dt
