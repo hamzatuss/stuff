@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.8"
+local SCRIPT_VERSION = "v1.0.9"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -230,11 +230,23 @@ local antiAimPitchAngle = 45
 local antiAimSpinSpeed = 360
 local antiAimJitterAngle = 90
 local antiAimRandomInterval = 0.25
+local antiAimCameraRelative = false
 local antiAimClock = 0
 local antiAimNextRandom = 0
 local antiAimRandomYaw, antiAimRandomPitch = 0, 0
 local antiAimCharacter, antiAimOriginalAutoRotate
+local antiAimNeck, antiAimOriginalNeckTransform
+local function findHeadNeck(character)
+    for _, joint in character:GetDescendants() do
+        if joint:IsA("Motor6D") and joint.Name == "Neck" and joint.Part1 and joint.Part1.Name == "Head" then
+            return joint
+        end
+    end
+end
 local function restoreAntiAim()
+    if antiAimNeck and antiAimNeck.Parent and antiAimOriginalNeckTransform then
+        pcall(function() antiAimNeck.Transform = antiAimOriginalNeckTransform end)
+    end
     if antiAimCharacter then
         local humanoid = antiAimCharacter:FindFirstChildOfClass("Humanoid")
         if humanoid and antiAimOriginalAutoRotate ~= nil then
@@ -242,6 +254,7 @@ local function restoreAntiAim()
         end
     end
     antiAimCharacter, antiAimOriginalAutoRotate = nil, nil
+    antiAimNeck, antiAimOriginalNeckTransform = nil, nil
 end
 local function updateAntiAim(dt)
     if not antiAimEnabled then restoreAntiAim(); return end
@@ -256,6 +269,10 @@ local function updateAntiAim(dt)
         restoreAntiAim()
         antiAimCharacter, antiAimOriginalAutoRotate = character, humanoid.AutoRotate
     end
+    if not antiAimNeck or not antiAimNeck.Parent then
+        antiAimNeck = findHeadNeck(character)
+        antiAimOriginalNeckTransform = antiAimNeck and antiAimNeck.Transform or nil
+    end
     humanoid.AutoRotate = false
     antiAimClock += dt
     if antiAimClock >= antiAimNextRandom then
@@ -264,32 +281,41 @@ local function updateAntiAim(dt)
         antiAimRandomPitch = math.rad(math.random(-math.abs(antiAimPitchAngle), math.abs(antiAimPitchAngle)))
     end
     local _, currentYaw = root.CFrame:ToOrientation()
-    local yaw = currentYaw
+    local cameraPitch, cameraYaw = 0, currentYaw
+    local camera = workspace.CurrentCamera
+    if camera then cameraPitch, cameraYaw = camera.CFrame:ToOrientation() end
+    local yawOffset
     if antiAimYawMode == "Static" then
-        yaw = math.rad(antiAimYawAngle)
+        yawOffset = math.rad(antiAimYawAngle)
     elseif antiAimYawMode == "Spin" then
-        yaw = antiAimClock * math.rad(antiAimSpinSpeed)
+        yawOffset = antiAimClock * math.rad(antiAimSpinSpeed)
     elseif antiAimYawMode == "Jitter" then
         local sign = math.floor(antiAimClock / math.max(0.05, antiAimRandomInterval)) % 2 == 0 and 1 or -1
-        yaw = math.rad(antiAimYawAngle) + sign * math.rad(antiAimJitterAngle)
+        yawOffset = math.rad(antiAimYawAngle) + sign * math.rad(antiAimJitterAngle)
     elseif antiAimYawMode == "Random" then
-        yaw = antiAimRandomYaw
+        yawOffset = antiAimRandomYaw
     end
-    local pitch = 0
+    local yaw = antiAimCameraRelative and (cameraYaw + (yawOffset or 0)) or (yawOffset or currentYaw)
+    local pitchOffset = 0
     if antiAimPitchMode == "Up" or antiAimPitchMode == "Static" then
-        pitch = math.rad(antiAimPitchAngle)
+        pitchOffset = math.rad(antiAimPitchAngle)
     elseif antiAimPitchMode == "Down" then
-        pitch = -math.rad(antiAimPitchAngle)
+        pitchOffset = -math.rad(antiAimPitchAngle)
     elseif antiAimPitchMode == "Spin" then
-        pitch = math.sin(antiAimClock * math.rad(antiAimSpinSpeed)) * math.rad(antiAimPitchAngle)
+        pitchOffset = math.sin(antiAimClock * math.rad(antiAimSpinSpeed)) * math.rad(antiAimPitchAngle)
     elseif antiAimPitchMode == "Jitter" then
         local sign = math.floor(antiAimClock / math.max(0.05, antiAimRandomInterval)) % 2 == 0 and 1 or -1
-        pitch = sign * math.rad(antiAimPitchAngle)
+        pitchOffset = sign * math.rad(antiAimPitchAngle)
     elseif antiAimPitchMode == "Random" then
-        pitch = antiAimRandomPitch
+        pitchOffset = antiAimRandomPitch
     end
+    local pitch = antiAimCameraRelative and (cameraPitch + pitchOffset) or pitchOffset
     pcall(function()
-        root.CFrame = CFrame.new(root.Position) * CFrame.Angles(pitch, yaw, 0)
+        root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, yaw, 0)
+        if antiAimNeck and antiAimOriginalNeckTransform then
+            -- Pitch is applied only to the head joint; the body/root stays level.
+            antiAimNeck.Transform = antiAimOriginalNeckTransform * CFrame.Angles(-pitch, 0, 0)
+        end
     end)
 end
 local ammoFault, fireFault
@@ -829,7 +855,8 @@ local function initialize()
     local antiAimConsole
     local function refreshAntiAimStatus()
         antiAimStatus = antiAimEnabled
-            and string.format("Active | Yaw: %s | Pitch: %s", antiAimYawMode, antiAimPitchMode)
+            and string.format("Active | Yaw: %s | Pitch: %s | Ref: %s", antiAimYawMode, antiAimPitchMode,
+                antiAimCameraRelative and "Camera" or "World")
             or "Anti-aim is off."
         if antiAimConsole then antiAimConsole:Set(antiAimStatus) end
     end
@@ -837,6 +864,11 @@ local function initialize()
         callback = function(v)
             antiAimEnabled = v
             if not v then restoreAntiAim() end
+            refreshAntiAimStatus()
+        end})
+    antiAimTab:CreateToggle({name = "Camera-relative reference", value = false, flag = "AntiAimCameraRelative",
+        callback = function(v)
+            antiAimCameraRelative = v
             refreshAntiAimStatus()
         end})
     antiAimTab:CreateDropdown({name = "Yaw mode", options = {"Off", "Static", "Spin", "Jitter", "Random"},
