@@ -1,6 +1,6 @@
 # 94 Remastered admin toolkit
 
-Current script release: **v1.0.7**
+Current script release: **v1.0.8**
 
 The script's `SCRIPT_VERSION` constant is the source of truth for the menu subtitle and configuration filename. Bump it for each release and create a matching Git tag.
 
@@ -11,3 +11,4 @@ Release v1.0.4 adds a rebindable key for toggling click-explosion mode.
 Release v1.0.5 resolves ACS launchers dynamically instead of requiring `RPG-7V3`.
 Release v1.0.6 adds force-third-person and unlock-zoom camera controls.
 Release v1.0.7 hides the ACS first-person viewmodel while force-third-person is enabled.
+Release v1.0.8 adds a local Anti-Aim tab with configurable yaw/pitch, spin, jitter, and random modifiers.

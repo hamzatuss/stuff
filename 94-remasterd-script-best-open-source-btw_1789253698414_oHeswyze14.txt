@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.7"
+local SCRIPT_VERSION = "v1.0.8"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -222,6 +222,76 @@ local function applyCameraSettings()
         localPlayer.CameraMinZoomDistance = cameraThirdPerson and 6 or 0.5
     end)
 end
+local antiAimEnabled = false
+local antiAimYawMode = "Off"
+local antiAimPitchMode = "Off"
+local antiAimYawAngle = 180
+local antiAimPitchAngle = 45
+local antiAimSpinSpeed = 360
+local antiAimJitterAngle = 90
+local antiAimRandomInterval = 0.25
+local antiAimClock = 0
+local antiAimNextRandom = 0
+local antiAimRandomYaw, antiAimRandomPitch = 0, 0
+local antiAimCharacter, antiAimOriginalAutoRotate
+local function restoreAntiAim()
+    if antiAimCharacter then
+        local humanoid = antiAimCharacter:FindFirstChildOfClass("Humanoid")
+        if humanoid and antiAimOriginalAutoRotate ~= nil then
+            pcall(function() humanoid.AutoRotate = antiAimOriginalAutoRotate end)
+        end
+    end
+    antiAimCharacter, antiAimOriginalAutoRotate = nil, nil
+end
+local function updateAntiAim(dt)
+    if not antiAimEnabled then restoreAntiAim(); return end
+    local character = localPlayer.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not character or not humanoid or humanoid.Health <= 0 or not root or humanoid.SeatPart then
+        restoreAntiAim()
+        return
+    end
+    if antiAimCharacter ~= character then
+        restoreAntiAim()
+        antiAimCharacter, antiAimOriginalAutoRotate = character, humanoid.AutoRotate
+    end
+    humanoid.AutoRotate = false
+    antiAimClock += dt
+    if antiAimClock >= antiAimNextRandom then
+        antiAimNextRandom = antiAimClock + math.max(0.05, antiAimRandomInterval)
+        antiAimRandomYaw = math.rad(math.random(-180, 180))
+        antiAimRandomPitch = math.rad(math.random(-math.abs(antiAimPitchAngle), math.abs(antiAimPitchAngle)))
+    end
+    local _, currentYaw = root.CFrame:ToOrientation()
+    local yaw = currentYaw
+    if antiAimYawMode == "Static" then
+        yaw = math.rad(antiAimYawAngle)
+    elseif antiAimYawMode == "Spin" then
+        yaw = antiAimClock * math.rad(antiAimSpinSpeed)
+    elseif antiAimYawMode == "Jitter" then
+        local sign = math.floor(antiAimClock / math.max(0.05, antiAimRandomInterval)) % 2 == 0 and 1 or -1
+        yaw = math.rad(antiAimYawAngle) + sign * math.rad(antiAimJitterAngle)
+    elseif antiAimYawMode == "Random" then
+        yaw = antiAimRandomYaw
+    end
+    local pitch = 0
+    if antiAimPitchMode == "Up" or antiAimPitchMode == "Static" then
+        pitch = math.rad(antiAimPitchAngle)
+    elseif antiAimPitchMode == "Down" then
+        pitch = -math.rad(antiAimPitchAngle)
+    elseif antiAimPitchMode == "Spin" then
+        pitch = math.sin(antiAimClock * math.rad(antiAimSpinSpeed)) * math.rad(antiAimPitchAngle)
+    elseif antiAimPitchMode == "Jitter" then
+        local sign = math.floor(antiAimClock / math.max(0.05, antiAimRandomInterval)) % 2 == 0 and 1 or -1
+        pitch = sign * math.rad(antiAimPitchAngle)
+    elseif antiAimPitchMode == "Random" then
+        pitch = antiAimRandomPitch
+    end
+    pcall(function()
+        root.CFrame = CFrame.new(root.Position) * CFrame.Angles(pitch, yaw, 0)
+    end)
+end
 local ammoFault, fireFault
 local function normalizePart(value)
     local part = type(value) == "table" and value[1] or value
@@ -265,6 +335,7 @@ function M.stop()
     table.clear(connections)
     pcall(restoreFireControls)
     pcall(restoreCameraSettings)
+    pcall(restoreAntiAim)
     if handler and wrapper and handler.SimulateProjectile == wrapper then
         pcall(function() handler.SimulateProjectile = original end)
     end
@@ -753,6 +824,40 @@ local function initialize()
         flag = "WallPenetration", callback = function(v) M.wallPenetration = v end})
     weapons:CreateSlider({name = "Wall / vehicle penetration strength", range = {1, 5000}, increment = 25,
         value = M.wallPower, suffix = " power", flag = "WallPower", callback = function(v) M.wallPower = v end})
+    local antiAimTab = window:CreateTab({name = "Anti-Aim"})
+    local antiAimStatus = "Anti-aim is off."
+    local antiAimConsole
+    local function refreshAntiAimStatus()
+        antiAimStatus = antiAimEnabled
+            and string.format("Active | Yaw: %s | Pitch: %s", antiAimYawMode, antiAimPitchMode)
+            or "Anti-aim is off."
+        if antiAimConsole then antiAimConsole:Set(antiAimStatus) end
+    end
+    antiAimTab:CreateToggle({name = "Anti-aim", value = false, flag = "AntiAim",
+        callback = function(v)
+            antiAimEnabled = v
+            if not v then restoreAntiAim() end
+            refreshAntiAimStatus()
+        end})
+    antiAimTab:CreateDropdown({name = "Yaw mode", options = {"Off", "Static", "Spin", "Jitter", "Random"},
+        value = antiAimYawMode, flag = "AntiAimYawMode", callback = function(v)
+            antiAimYawMode = v; refreshAntiAimStatus()
+        end})
+    antiAimTab:CreateDropdown({name = "Pitch mode", options = {"Off", "Up", "Down", "Spin", "Jitter", "Random"},
+        value = antiAimPitchMode, flag = "AntiAimPitchMode", callback = function(v)
+            antiAimPitchMode = v; refreshAntiAimStatus()
+        end})
+    antiAimTab:CreateSlider({name = "Yaw angle", range = {0, 360}, increment = 5, value = antiAimYawAngle,
+        suffix = "°", flag = "AntiAimYawAngle", callback = function(v) antiAimYawAngle = v end})
+    antiAimTab:CreateSlider({name = "Pitch angle", range = {0, 89}, increment = 1, value = antiAimPitchAngle,
+        suffix = "°", flag = "AntiAimPitchAngle", callback = function(v) antiAimPitchAngle = v end})
+    antiAimTab:CreateSlider({name = "Spin speed", range = {30, 1440}, increment = 30, value = antiAimSpinSpeed,
+        suffix = "°/s", flag = "AntiAimSpinSpeed", callback = function(v) antiAimSpinSpeed = v end})
+    antiAimTab:CreateSlider({name = "Jitter angle", range = {0, 180}, increment = 5, value = antiAimJitterAngle,
+        suffix = "°", flag = "AntiAimJitterAngle", callback = function(v) antiAimJitterAngle = v end})
+    antiAimTab:CreateSlider({name = "Random interval", range = {0.05, 1}, increment = 0.05, value = antiAimRandomInterval,
+        suffix = " s", flag = "AntiAimRandomInterval", callback = function(v) antiAimRandomInterval = v end})
+    antiAimConsole = antiAimTab:CreateConsole({name = "Anti-aim status", height = 60, text = antiAimStatus})
     local damageTab = window:CreateTab({name = "Damage Test"})
     local damagePlayers, damageByOption, damageHeaders = {"None"}, {}, {}
     local selectedDamagePlayer = "None"
@@ -1267,6 +1372,7 @@ local function initialize()
     table.insert(connections, RunService.RenderStepped:Connect(function(dt)
         if M.stopped then return end
         if window.unloaded then M.stop(); return end
+        updateAntiAim(dt)
         applyCameraSettings()
         local start = os.clock()
         espElapsed += dt; aimElapsed += dt; statusElapsed += dt
