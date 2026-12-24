@@ -792,6 +792,24 @@ local function initialize()
     local godmodeHealthConnection
     local godmodeDisabledDeathConnections = {}
     local godmodeOriginalMax, godmodeOriginalHealth
+    local function suppressGodmodeDeathCallbacks()
+        if not godmodeHumanoid or type(getconnections) ~= "function" then return end
+        local ok, deathConnections = pcall(function() return getconnections(godmodeHumanoid.Died) end)
+        if not ok then return end
+        for _, connection in ipairs(deathConnections) do
+            local alreadyDisabled = false
+            for _, disabledConnection in ipairs(godmodeDisabledDeathConnections) do
+                if disabledConnection == connection then
+                    alreadyDisabled = true
+                    break
+                end
+            end
+            if not alreadyDisabled then
+                local disabled = pcall(function() connection:Disable() end)
+                if disabled then table.insert(godmodeDisabledDeathConnections, connection) end
+            end
+        end
+    end
     local function disarmGodmode(restore)
         if godmodeHealthConnection then
             pcall(function() godmodeHealthConnection:Disconnect() end)
@@ -816,6 +834,7 @@ local function initialize()
     local function reinforceGodmode()
         local humanoid = godmodeHumanoid
         if not godmodeEnabled or not humanoid or not humanoid.Parent then return end
+        suppressGodmodeDeathCallbacks()
         pcall(function()
             if humanoid.MaxHealth < godmodeTargetHealth then humanoid.MaxHealth = godmodeTargetHealth end
             if humanoid.Health < godmodeTargetHealth then humanoid.Health = godmodeTargetHealth end
@@ -827,19 +846,7 @@ local function initialize()
         if not humanoid then return end
         godmodeHumanoid = humanoid
         godmodeOriginalMax, godmodeOriginalHealth = humanoid.MaxHealth, humanoid.Health
-        if type(getconnections) == "function" then
-            local ok, deathConnections = pcall(function() return getconnections(humanoid.Died) end)
-            if ok then
-                for _, connection in ipairs(deathConnections) do
-                    local info = connection.Function and debug.getinfo(connection.Function)
-                    local source = info and info.short_src or ""
-                    if source:find("ACS_Player", 1, true) or source:find("ACS_Client", 1, true) then
-                        local disabled = pcall(function() connection:Disable() end)
-                        if disabled then table.insert(godmodeDisabledDeathConnections, connection) end
-                    end
-                end
-            end
-        end
+        suppressGodmodeDeathCallbacks()
         godmodeHealthConnection = humanoid.HealthChanged:Connect(reinforceGodmode)
         table.insert(connections, godmodeHealthConnection)
         reinforceGodmode()
@@ -855,7 +862,7 @@ local function initialize()
             godmodeEnabled = v
             M.godmode = v
             if v then
-                godmodeStatus = "Health shield enabled; ACS death callbacks suppressed locally."
+                godmodeStatus = "Health shield enabled; local death callbacks suppressed."
                 armGodmode(localPlayer.Character)
             else
                 godmodeStatus = "Client health shield is off."
