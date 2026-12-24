@@ -691,33 +691,49 @@ local function initialize()
         value = M.wallPower, suffix = " power", flag = "WallPower", callback = function(v) M.wallPower = v end})
     local damageTab = window:CreateTab({name = "Damage Test"})
     local damagePlayers, damageByOption, damageHeaders = {"None"}, {}, {}
-    local teams = {}
-    for _, player in Players:GetPlayers() do
-        if player ~= localPlayer then
-            local teamName = player.Team and player.Team.Name or "No team"
-            teams[teamName] = teams[teamName] or {}
-            table.insert(teams[teamName], player)
-        end
-    end
-    local teamNames = {}
-    for teamName in pairs(teams) do teamNames[#teamNames + 1] = teamName end
-    table.sort(teamNames)
-    for _, teamName in ipairs(teamNames) do
-        local header = "===== " .. teamName .. " ====="
-        damagePlayers[#damagePlayers + 1], damageHeaders[header] = header, true
-        table.sort(teams[teamName], function(a, b)
-            return (a.DisplayName .. a.Name):lower() < (b.DisplayName .. b.Name):lower()
-        end)
-        for _, player in ipairs(teams[teamName]) do
-            local option = player.DisplayName .. "  (@" .. player.Name .. ")"
-            damagePlayers[#damagePlayers + 1], damageByOption[option] = option, player
-        end
-    end
     local selectedDamagePlayer = "None"
     local damageAmount = 100
     local damageStatus = "Select a player"
     local damageConsole
-    damageTab:CreateDropdown({name = "Target player (grouped by team)", options = damagePlayers, value = selectedDamagePlayer,
+    local damageDropdown
+    local function refreshDamagePlayers()
+        local teams = {}
+        damagePlayers, damageByOption, damageHeaders = {"None"}, {}, {}
+        for _, player in Players:GetPlayers() do
+            if player ~= localPlayer then
+                local teamName = player.Team and player.Team.Name or "No team"
+                teams[teamName] = teams[teamName] or {}
+                table.insert(teams[teamName], player)
+            end
+        end
+        local teamNames = {}
+        for teamName in pairs(teams) do teamNames[#teamNames + 1] = teamName end
+        table.sort(teamNames)
+        for _, teamName in ipairs(teamNames) do
+            local header = "===== " .. teamName .. " ====="
+            damagePlayers[#damagePlayers + 1], damageHeaders[header] = header, true
+            table.sort(teams[teamName], function(a, b)
+                return (a.DisplayName .. a.Name):lower() < (b.DisplayName .. b.Name):lower()
+            end)
+            for _, player in ipairs(teams[teamName]) do
+                local option = player.DisplayName .. "  (@" .. player.Name .. ")"
+                damagePlayers[#damagePlayers + 1], damageByOption[option] = option, player
+            end
+        end
+        if not damageByOption[selectedDamagePlayer] then
+            selectedDamagePlayer = "None"
+            damageStatus = "Select a player"
+        end
+        if damageDropdown then
+            local refreshed = pcall(function() damageDropdown:Refresh(damagePlayers) end)
+            if not refreshed then
+                pcall(function() damageDropdown:SetOptions(damagePlayers) end)
+            end
+        end
+        if damageConsole then damageConsole:Set(damageStatus) end
+    end
+    refreshDamagePlayers()
+    damageDropdown = damageTab:CreateDropdown({name = "Target player (grouped by team)", options = damagePlayers, value = selectedDamagePlayer,
         flag = "DamageTarget", callback = function(v)
             local option = type(v) == "table" and v[1] or v
             if damageHeaders[option] then return end
@@ -726,6 +742,12 @@ local function initialize()
             damageStatus = target and ("Target: " .. target.DisplayName .. "  (@" .. target.Name .. ")") or "Select a player"
             if damageConsole then damageConsole:Set(damageStatus) end
         end})
+    table.insert(connections, Players.PlayerAdded:Connect(function()
+        refreshDamagePlayers()
+    end))
+    table.insert(connections, Players.PlayerRemoving:Connect(function()
+        task.defer(refreshDamagePlayers)
+    end))
     damageTab:CreateSlider({name = "Damage", range = {1, 1000}, increment = 1, value = damageAmount,
         flag = "DamageAmount", callback = function(v) damageAmount = v end})
     damageTab:CreateButton({name = "Send damage test", callback = function()
