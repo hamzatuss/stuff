@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.5"
+local SCRIPT_VERSION = "v1.0.6"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -161,6 +161,39 @@ local connections, records, allDrawings = {}, {}, {}
 local window, dashboard, handler, original, wrapper
 local circle, targetDot
 local restoreFireControls = function() end
+local cameraThirdPerson = false
+local cameraUnlockZoom = false
+local cameraOriginalCaptured = false
+local cameraOriginalMode, cameraOriginalMinZoom, cameraOriginalMaxZoom
+local function captureCameraSettings()
+    if cameraOriginalCaptured then return true end
+    local ok = pcall(function()
+        cameraOriginalMode = localPlayer.CameraMode
+        cameraOriginalMinZoom = localPlayer.CameraMinZoomDistance
+        cameraOriginalMaxZoom = localPlayer.CameraMaxZoomDistance
+    end)
+    cameraOriginalCaptured = ok
+    return ok
+end
+local function restoreCameraSettings()
+    if not cameraOriginalCaptured then return end
+    pcall(function()
+        localPlayer.CameraMode = cameraOriginalMode
+        localPlayer.CameraMinZoomDistance = cameraOriginalMinZoom
+        localPlayer.CameraMaxZoomDistance = cameraOriginalMaxZoom
+    end)
+    cameraOriginalCaptured = false
+end
+local function applyCameraSettings()
+    if not (cameraThirdPerson or cameraUnlockZoom) then return end
+    if not captureCameraSettings() then return end
+    pcall(function()
+        -- Classic mode allows zoom distance to move even when ACS equips a weapon.
+        localPlayer.CameraMode = Enum.CameraMode.Classic
+        localPlayer.CameraMaxZoomDistance = 1000
+        localPlayer.CameraMinZoomDistance = cameraThirdPerson and 6 or 0.5
+    end)
+end
 local ammoFault, fireFault
 local function normalizePart(value)
     local part = type(value) == "table" and value[1] or value
@@ -203,6 +236,7 @@ function M.stop()
     for _, c in connections do pcall(function() c:Disconnect() end) end
     table.clear(connections)
     pcall(restoreFireControls)
+    pcall(restoreCameraSettings)
     if handler and wrapper and handler.SimulateProjectile == wrapper then
         pcall(function() handler.SimulateProjectile = original end)
     end
@@ -774,6 +808,35 @@ local function initialize()
     end})
     damageConsole = damageTab:CreateConsole({name = "Damage status", height = 70, text = damageStatus})
     local utilityTab = window:CreateTab({name = "Utilities"})
+    local cameraStatus = "Camera overrides are off."
+    local cameraConsole
+    local function refreshCameraOverrides()
+        if cameraThirdPerson or cameraUnlockZoom then
+            applyCameraSettings()
+            if cameraThirdPerson and cameraUnlockZoom then
+                cameraStatus = "Third person forced; extended zoom enabled."
+            elseif cameraThirdPerson then
+                cameraStatus = "Third person forced while equipped."
+            else
+                cameraStatus = "Extended zoom enabled."
+            end
+        else
+            restoreCameraSettings()
+            cameraStatus = "Camera overrides are off."
+        end
+        if cameraConsole then cameraConsole:Set(cameraStatus) end
+    end
+    utilityTab:CreateToggle({name = "Force third person", value = false, flag = "ForceThirdPerson",
+        callback = function(v)
+            cameraThirdPerson = v
+            refreshCameraOverrides()
+        end})
+    utilityTab:CreateToggle({name = "Unlock zoom", value = false, flag = "UnlockZoom",
+        callback = function(v)
+            cameraUnlockZoom = v
+            refreshCameraOverrides()
+        end})
+    cameraConsole = utilityTab:CreateConsole({name = "Camera status", height = 60, text = cameraStatus})
     local instantReanimateEnabled = false
     local instantReanimateOriginalHold = {}
     local instantReanimateStatus = "Instant reanimate is off."
@@ -1176,6 +1239,7 @@ local function initialize()
     table.insert(connections, RunService.RenderStepped:Connect(function(dt)
         if M.stopped then return end
         if window.unloaded then M.stop(); return end
+        applyCameraSettings()
         local start = os.clock()
         espElapsed += dt; aimElapsed += dt; statusElapsed += dt
         local ok, err = pcall(function()
