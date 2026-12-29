@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.17"
+local SCRIPT_VERSION = "v1.0.18"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -742,6 +742,7 @@ local noWeaponSwayBinding
 local noWeaponSwayToggle
 local noWeaponSwayStatus = "Off"
 local noWeaponSwayConsole
+local noWeaponSwayRenderName = "Remastered94NoWeaponSway"
 local function setNoRecoilStatus(status)
     if noRecoilStatus == status then return end
     noRecoilStatus = status
@@ -910,22 +911,20 @@ local function applyNoWeaponSway()
     end
     if noWeaponSwayBinding.walkingOriginal ~= nil then environment.Walking = false end
     for _, spring in ipairs(noWeaponSwayBinding.springs) do zeroRecoilSpring(spring) end
-    -- ACS applies mouse-delta sway to the viewmodel after its spring updates.
-    -- Pin the viewmodel to its current camera-relative offset so that path is
-    -- neutralized without changing the actual camera or projectile direction.
+    setNoWeaponSwayStatus("Active | mouse-look weapon sway suppressed")
+end
+local function lockNoWeaponSwayViewmodel()
+    local binding = noWeaponSwayBinding
+    if not noWeaponSwayEnabled or not binding then return end
     local camera = workspace.CurrentCamera
     local viewmodel = viewmodelRoot()
     local pivot = getViewmodelPivot(viewmodel)
-    if camera and viewmodel and pivot then
-        if noWeaponSwayBinding.viewmodel ~= viewmodel or not noWeaponSwayBinding.viewmodelRelative then
-            noWeaponSwayBinding.viewmodel = viewmodel
-            noWeaponSwayBinding.viewmodelRelative = camera.CFrame:ToObjectSpace(pivot)
-        end
-        pcall(function()
-            setViewmodelPivot(viewmodel, camera.CFrame * noWeaponSwayBinding.viewmodelRelative)
-        end)
+    if not camera or not viewmodel or not pivot then return end
+    if binding.viewmodel ~= viewmodel or not binding.viewmodelRelative then
+        binding.viewmodel = viewmodel
+        binding.viewmodelRelative = camera.CFrame:ToObjectSpace(pivot)
     end
-    setNoWeaponSwayStatus("Active | mouse-look weapon sway suppressed")
+    setViewmodelPivot(viewmodel, camera.CFrame * binding.viewmodelRelative)
 end
 stopAutoShoot = function(status)
     if autoShootActive and autoShootEnvironment and type(autoShootEnvironment.StopShooting) == "function" then
@@ -1664,6 +1663,14 @@ local function initialize()
             for _, record in records do pcall(hideRecord, record) end
         end
     end))
+    pcall(function() RunService:UnbindFromRenderStep(noWeaponSwayRenderName) end)
+    RunService:BindToRenderStep(noWeaponSwayRenderName, Enum.RenderPriority.Last.Value, function()
+        if M.stopped then return end
+        pcall(lockNoWeaponSwayViewmodel)
+    end)
+    table.insert(connections, {Disconnect = function()
+        pcall(function() RunService:UnbindFromRenderStep(noWeaponSwayRenderName) end)
+    end})
 end
 local ok, err = xpcall(initialize, function(message) return tostring(message) end)
 if not ok then M.stop(); error(err, 0) end
