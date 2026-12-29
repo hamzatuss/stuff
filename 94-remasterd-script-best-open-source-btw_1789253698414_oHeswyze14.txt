@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.23"
+local SCRIPT_VERSION = "v1.0.24"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -820,6 +820,10 @@ restoreNoWeaponSway = function()
     if binding.mouseDeltaOriginal and type(hookfunction) == "function" then
         pcall(function() hookfunction(UIS.GetMouseDelta, binding.mouseDeltaOriginal) end)
     end
+    if binding.viewmodelCallback and binding.viewmodelCallbackOriginal
+        and type(hookfunction) == "function" then
+        pcall(function() hookfunction(binding.viewmodelCallback, binding.viewmodelCallbackOriginal) end)
+    end
     local environment = binding.environment
     if not environment then return end
     if binding.walkingOriginal ~= nil and environment.Walking ~= binding.walkingOriginal then
@@ -861,7 +865,19 @@ local function applyNoWeaponSway()
             springs = {},
             patches = {},
             mouseDeltaOriginal = nil,
+            viewmodelCallback = nil,
+            viewmodelCallbackOriginal = nil,
+            viewmodel = viewmodelRoot(),
+            viewmodelOffset = nil,
         }
+        do
+            local camera = workspace.CurrentCamera
+            if binding.viewmodel and camera then
+                pcall(function()
+                    binding.viewmodelOffset = camera.CFrame:ToObjectSpace(binding.viewmodel:GetPivot())
+                end)
+            end
+        end
         binding.swayOriginal = binding.sway and binding.sway.accelerate or nil
         binding.swayNoop = function(...) end
         if binding.sway and type(binding.swayOriginal) == "function" then
@@ -883,6 +899,58 @@ local function applyNoWeaponSway()
             end)
             if okHook and type(originalMouseDelta) == "function" then
                 binding.mouseDeltaOriginal = originalMouseDelta
+            end
+        end
+        -- The ACS callback still applies a final camera-relative transform
+        -- after consuming mouse delta. Hook only that callback and correct
+        -- the viewmodel after ACS finishes its own update, avoiding a second
+        -- RenderStepped writer fighting ACS and causing jitter.
+        if type(getgc) == "function" and type(debug.getconstants) == "function"
+            and type(debug.getinfo) == "function" and type(hookfunction) == "function"
+            and type(newcclosure) == "function" and binding.viewmodel
+            and binding.viewmodelOffset then
+            local clientSource = binding.client:GetFullName()
+            for _, candidate in ipairs(getgc(true)) do
+                if type(candidate) == "function" then
+                    local info = debug.getinfo(candidate)
+                    local source = info and tostring(info.source) or ""
+                    if string.find(source, clientSource, 1, true) then
+                        local okConstants, constants = pcall(debug.getconstants, candidate)
+                        local hasMouseDelta = false
+                        if okConstants and type(constants) == "table" then
+                            for _, constant in ipairs(constants) do
+                                if constant == "GetMouseDelta" then
+                                    hasMouseDelta = true
+                                    break
+                                end
+                            end
+                        end
+                        if hasMouseDelta then
+                            local previousCallback
+                            local okCallback, originalCallback = pcall(function()
+                                previousCallback = hookfunction(candidate, newcclosure(function(...)
+                                    local result = previousCallback(...)
+                                    if noWeaponSwayEnabled and not M.stopped
+                                        and binding.viewmodel and binding.viewmodel.Parent then
+                                        local currentCamera = workspace.CurrentCamera
+                                        if currentCamera then
+                                            pcall(function()
+                                                binding.viewmodel:PivotTo(currentCamera.CFrame * binding.viewmodelOffset)
+                                            end)
+                                        end
+                                    end
+                                    return result
+                                end))
+                                return previousCallback
+                            end)
+                            if okCallback and type(originalCallback) == "function" then
+                                binding.viewmodelCallback = candidate
+                                binding.viewmodelCallbackOriginal = originalCallback
+                            end
+                            break
+                        end
+                    end
+                end
             end
         end
         local wiggle = client:FindFirstChild("Wiggle")
@@ -946,8 +1014,10 @@ local function applyNoWeaponSway()
     if noWeaponSwayBinding.walkingOriginal ~= nil then environment.Walking = false end
     for _, spring in ipairs(noWeaponSwayBinding.springs) do zeroRecoilSpring(spring) end
     local hookActive = noWeaponSwayBinding.mouseDeltaOriginal ~= nil
-    setNoWeaponSwayStatus(hookActive
-        and "Active | ACS mouse delta suppressed"
+    local callbackActive = noWeaponSwayBinding.viewmodelCallbackOriginal ~= nil
+    setNoWeaponSwayStatus(callbackActive
+        and "Active | ACS viewmodel callback locked"
+        or hookActive and "Active | ACS mouse delta suppressed"
         or "Active | ACS visual sway springs suppressed")
 end
 stopAutoShoot = function(status)
