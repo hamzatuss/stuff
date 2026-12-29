@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.29"
+local SCRIPT_VERSION = "v1.0.30"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -276,19 +276,58 @@ local function getMuzzleFrame(tool)
     if camera then return camera.CFrame * CFrame.new(0, 0, -0.5), "camera fallback" end
     return nil
 end
+local function getBallisticTargetModel(instance)
+    if not instance then return nil end
+    local current = instance
+    while current and current ~= workspace do
+        if current:IsA("Model") and Players:GetPlayerFromCharacter(current) then
+            return current
+        end
+        current = current.Parent
+    end
+    for _, folderName in {"Vehicles", "SpawnedVehicles"} do
+        local folder = workspace:FindFirstChild(folderName)
+        if folder and instance:IsDescendantOf(folder) then
+            local top = instance
+            while top.Parent and top.Parent ~= folder do top = top.Parent end
+            if top:IsA("Model") then return top end
+        end
+    end
+    current = instance
+    while current and current ~= workspace do
+        if current:IsA("Model") then
+            local name = string.lower(current.Name)
+            local vehicleName = string.find(name, "vehicle", 1, true)
+                or string.find(name, "tank", 1, true)
+                or string.find(name, "truck", 1, true)
+                or string.find(name, "car", 1, true)
+                or string.find(name, "ural", 1, true)
+                or string.find(name, "uaz", 1, true)
+                or string.find(name, "gaz-", 1, true)
+                or string.find(name, "bm-", 1, true)
+                or string.find(name, "t-", 1, true)
+            local hasVehiclePart = current:FindFirstChild("Body", true)
+                or current:FindFirstChildWhichIsA("VehicleSeat", true)
+                or current:FindFirstChild("DriveSeat", true)
+            if vehicleName and hasVehiclePart then return current end
+        end
+        current = current.Parent
+    end
+    return nil
+end
 local function updateBallisticHitBox(instance, hitPosition, camera)
     if not M.ballisticsHitbox or not instance or not camera then
         if ballisticHitBox then ballisticHitBox.Visible = false end
         return nil
     end
-    local boxCFrame, boxSize
-    local model = instance:IsA("BasePart") and instance:FindFirstAncestorOfClass("Model") or nil
-    if model and model ~= localPlayer.Character then
-        local ok, cf, size = pcall(function() return model:GetBoundingBox() end)
-        if ok then boxCFrame, boxSize = cf, size end
-    elseif instance:IsA("BasePart") then
-        boxCFrame, boxSize = instance.CFrame, instance.Size
+    local model = getBallisticTargetModel(instance)
+    if not model then
+        if ballisticHitBox then ballisticHitBox.Visible = false end
+        return nil
     end
+    local boxCFrame, boxSize
+    local ok, cf, size = pcall(function() return model:GetBoundingBox() end)
+    if ok then boxCFrame, boxSize = cf, size end
     if not boxCFrame or not boxSize then
         boxCFrame, boxSize = CFrame.new(hitPosition), Vector3.new(4, 4, 4)
     end
