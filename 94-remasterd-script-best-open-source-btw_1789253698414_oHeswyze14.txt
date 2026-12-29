@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.15"
+local SCRIPT_VERSION = "v1.0.16"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -268,8 +268,8 @@ function M.stop()
     table.clear(connections)
     pcall(restoreFireControls)
     pcall(stopAutoShoot)
-    pcall(restoreNoRecoil)
     pcall(restoreNoWeaponSway)
+    pcall(restoreNoRecoil)
     pcall(restoreCameraSettings)
     if handler and wrapper and handler.SimulateProjectile == wrapper then
         pcall(function() handler.SimulateProjectile = original end)
@@ -824,6 +824,9 @@ restoreNoWeaponSway = function()
             environment[patch.key] = patch.original
         end
     end
+    if binding.sway and binding.sway.accelerate == binding.swayNoop then
+        binding.sway.accelerate = binding.swayOriginal
+    end
 end
 local function applyNoWeaponSway()
     if not noWeaponSwayEnabled or M.stopped then
@@ -845,17 +848,23 @@ local function applyNoWeaponSway()
         local binding = {
             environment = environment, client = client, weapon = weapon,
             walkingOriginal = type(environment.Walking) == "boolean" and environment.Walking or nil,
+            sway = type(environment.swayRecoil) == "table" and environment.swayRecoil or nil,
             springs = {},
             patches = {},
         }
+        binding.swayOriginal = binding.sway and binding.sway.accelerate or nil
+        binding.swayNoop = function(...) end
+        if binding.sway and type(binding.swayOriginal) == "function" then
+            binding.sway.accelerate = binding.swayNoop
+        end
         -- ACS uses this environment flag to gate the movement/viewmodel sway
         -- path. Keep the original value so loadout swaps and unload are safe.
         if binding.walkingOriginal ~= nil then
             environment.Walking = false
         end
         -- Some ACS weapon variants expose an explicit movement sway switch.
-        -- Patch only clearly named boolean switches; never touch recoil's
-        -- `swayRecoil` table because No Recoil owns that hook.
+        -- Patch only clearly named boolean switches. The `swayRecoil` table is
+        -- handled above because ACS uses it for mouse-look weapon sway.
         for key, value in pairs(environment) do
             local name = string.lower(tostring(key))
             local movementSway = name == "weaponsway" or name == "walksway"
@@ -878,7 +887,8 @@ local function applyNoWeaponSway()
     -- If ACS exposes no movement flag, report it instead of silently claiming
     -- success. This keeps the toggle honest on unsupported loadouts.
     if noWeaponSwayBinding.walkingOriginal == nil
-        and #noWeaponSwayBinding.patches == 0 and #noWeaponSwayBinding.springs == 0 then
+        and #noWeaponSwayBinding.patches == 0 and #noWeaponSwayBinding.springs == 0
+        and type(noWeaponSwayBinding.swayOriginal) ~= "function" then
         setNoWeaponSwayStatus("No movement-sway hook found for this weapon")
         return
     end
