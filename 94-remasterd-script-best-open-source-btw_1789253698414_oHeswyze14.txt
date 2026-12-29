@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.20"
+local SCRIPT_VERSION = "v1.0.21"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -767,6 +767,9 @@ restoreNoRecoil = function()
     if binding.sway and binding.sway.accelerate == binding.swayNoop then
         binding.sway.accelerate = binding.swayOriginal
     end
+    if binding.wiggleModule and binding.wiggleModule.Wiggle == binding.wiggleNoop then
+        binding.wiggleModule.Wiggle = binding.wiggleOriginal
+    end
 end
 local function zeroRecoilSpring(spring)
     if type(spring) ~= "table" then return end
@@ -849,6 +852,9 @@ local function applyNoWeaponSway()
             environment = environment, client = client, weapon = weapon,
             walkingOriginal = type(environment.Walking) == "boolean" and environment.Walking or nil,
             sway = type(environment.swayRecoil) == "table" and environment.swayRecoil or nil,
+            wiggleModule = nil,
+            wiggleOriginal = nil,
+            wiggleNoop = nil,
             springs = {},
             patches = {},
         }
@@ -856,6 +862,27 @@ local function applyNoWeaponSway()
         binding.swayNoop = function(...) end
         if binding.sway and type(binding.swayOriginal) == "function" then
             binding.sway.accelerate = binding.swayNoop
+        end
+        local wiggle = client:FindFirstChild("Wiggle")
+        if wiggle and wiggle:IsA("ModuleScript") then
+            local ok, module = pcall(require, wiggle)
+            if ok and type(module) == "table" and type(module.Wiggle) == "function" then
+                binding.wiggleModule = module
+                binding.wiggleOriginal = module.Wiggle
+                binding.wiggleNoop = function(model)
+                    if typeof(model) ~= "Instance" then return end
+                    for _, child in ipairs(model:GetChildren()) do
+                        if child:IsA("Model") then
+                            local grip = child:FindFirstChild("Grip")
+                            local gripJoint = grip and grip:FindFirstChild("Grip")
+                            if gripJoint and gripJoint:IsA("JointInstance") then
+                                gripJoint.C0 = CFrame.identity
+                            end
+                        end
+                    end
+                end
+                module.Wiggle = binding.wiggleNoop
+            end
         end
         -- ACS uses this environment flag to gate the movement/viewmodel sway
         -- path. Keep the original value so loadout swaps and unload are safe.
@@ -889,13 +916,14 @@ local function applyNoWeaponSway()
     -- success. This keeps the toggle honest on unsupported loadouts.
     if noWeaponSwayBinding.walkingOriginal == nil
         and #noWeaponSwayBinding.patches == 0 and #noWeaponSwayBinding.springs == 0
-        and type(noWeaponSwayBinding.swayOriginal) ~= "function" then
+        and type(noWeaponSwayBinding.swayOriginal) ~= "function"
+        and type(noWeaponSwayBinding.wiggleOriginal) ~= "function" then
         setNoWeaponSwayStatus("No movement-sway hook found for this weapon")
         return
     end
     if noWeaponSwayBinding.walkingOriginal ~= nil then environment.Walking = false end
     for _, spring in ipairs(noWeaponSwayBinding.springs) do zeroRecoilSpring(spring) end
-    setNoWeaponSwayStatus("Active | mouse-look weapon sway suppressed")
+    setNoWeaponSwayStatus("Active | ACS Wiggle mouse-look sway suppressed")
 end
 stopAutoShoot = function(status)
     if autoShootActive and autoShootEnvironment and type(autoShootEnvironment.StopShooting) == "function" then
