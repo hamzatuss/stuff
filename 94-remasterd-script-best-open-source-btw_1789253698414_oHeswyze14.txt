@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.18"
+local SCRIPT_VERSION = "v1.0.19"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -172,20 +172,6 @@ local hiddenViewmodelParts = {}
 local function viewmodelRoot()
     local cameraFolder = workspace:FindFirstChild("Camera")
     return cameraFolder and cameraFolder:FindFirstChild("view_model")
-end
-local function getViewmodelPivot(viewmodel)
-    if not viewmodel then return nil end
-    if viewmodel:IsA("Model") then return viewmodel:GetPivot() end
-    if viewmodel:IsA("BasePart") then return viewmodel.CFrame end
-    return nil
-end
-local function setViewmodelPivot(viewmodel, pivot)
-    if not viewmodel or not pivot then return end
-    if viewmodel:IsA("Model") then
-        viewmodel:PivotTo(pivot)
-    elseif viewmodel:IsA("BasePart") then
-        viewmodel.CFrame = pivot
-    end
 end
 local function hideViewmodel()
     local viewmodel = viewmodelRoot()
@@ -742,7 +728,6 @@ local noWeaponSwayBinding
 local noWeaponSwayToggle
 local noWeaponSwayStatus = "Off"
 local noWeaponSwayConsole
-local noWeaponSwayRenderName = "Remastered94NoWeaponSway"
 local function setNoRecoilStatus(status)
     if noRecoilStatus == status then return end
     noRecoilStatus = status
@@ -864,8 +849,6 @@ local function applyNoWeaponSway()
             environment = environment, client = client, weapon = weapon,
             walkingOriginal = type(environment.Walking) == "boolean" and environment.Walking or nil,
             sway = type(environment.swayRecoil) == "table" and environment.swayRecoil or nil,
-            viewmodel = nil,
-            viewmodelRelative = nil,
             springs = {},
             patches = {},
         }
@@ -912,19 +895,6 @@ local function applyNoWeaponSway()
     if noWeaponSwayBinding.walkingOriginal ~= nil then environment.Walking = false end
     for _, spring in ipairs(noWeaponSwayBinding.springs) do zeroRecoilSpring(spring) end
     setNoWeaponSwayStatus("Active | mouse-look weapon sway suppressed")
-end
-local function lockNoWeaponSwayViewmodel()
-    local binding = noWeaponSwayBinding
-    if not noWeaponSwayEnabled or not binding then return end
-    local camera = workspace.CurrentCamera
-    local viewmodel = viewmodelRoot()
-    local pivot = getViewmodelPivot(viewmodel)
-    if not camera or not viewmodel or not pivot then return end
-    if binding.viewmodel ~= viewmodel or not binding.viewmodelRelative then
-        binding.viewmodel = viewmodel
-        binding.viewmodelRelative = camera.CFrame:ToObjectSpace(pivot)
-    end
-    setViewmodelPivot(viewmodel, camera.CFrame * binding.viewmodelRelative)
 end
 stopAutoShoot = function(status)
     if autoShootActive and autoShootEnvironment and type(autoShootEnvironment.StopShooting) == "function" then
@@ -1663,14 +1633,6 @@ local function initialize()
             for _, record in records do pcall(hideRecord, record) end
         end
     end))
-    pcall(function() RunService:UnbindFromRenderStep(noWeaponSwayRenderName) end)
-    RunService:BindToRenderStep(noWeaponSwayRenderName, Enum.RenderPriority.Last.Value, function()
-        if M.stopped then return end
-        pcall(lockNoWeaponSwayViewmodel)
-    end)
-    table.insert(connections, {Disconnect = function()
-        pcall(function() RunService:UnbindFromRenderStep(noWeaponSwayRenderName) end)
-    end})
 end
 local ok, err = xpcall(initialize, function(message) return tostring(message) end)
 if not ok then M.stop(); error(err, 0) end
