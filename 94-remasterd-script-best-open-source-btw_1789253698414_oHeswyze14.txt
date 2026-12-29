@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.25"
+local SCRIPT_VERSION = "v1.0.26"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -873,11 +873,20 @@ local function applyNoWeaponSway()
             viewmodel = viewmodelRoot(),
             swayJoint = nil,
             swayJointOriginalC0 = nil,
+            viewmodelRootPart = nil,
+            viewmodelRootOffset = nil,
             renderLockName = "Remastered94_NoWeaponSway",
         }
         do
             local animBase = binding.viewmodel and binding.viewmodel:FindFirstChild("AnimBase")
             local clone = animBase and animBase:FindFirstChild("Clone")
+            if animBase and animBase:IsA("BasePart") then
+                binding.viewmodelRootPart = animBase
+                local camera = workspace.CurrentCamera
+                if camera then
+                    binding.viewmodelRootOffset = camera.CFrame:ToObjectSpace(animBase.CFrame)
+                end
+            end
             if clone and clone:IsA("Motor6D") then
                 binding.swayJoint = clone
                 binding.swayJointOriginalC0 = clone.C0
@@ -894,10 +903,18 @@ local function applyNoWeaponSway()
         if binding.swayJoint and binding.swayJointOriginalC0 then
             pcall(function()
                 RunService:BindToRenderStep(binding.renderLockName,
-                    Enum.RenderPriority.Last.Value, function()
+                    Enum.RenderPriority.Last.Value + 100, function()
                         if noWeaponSwayEnabled and not M.stopped
                             and binding.swayJoint and binding.swayJoint.Parent then
                             binding.swayJoint.C0 = binding.swayJointOriginalC0
+                        end
+                        if noWeaponSwayEnabled and not M.stopped
+                            and binding.viewmodelRootPart and binding.viewmodelRootPart.Parent
+                            and binding.viewmodelRootOffset then
+                            local camera = workspace.CurrentCamera
+                            if camera then
+                                binding.viewmodelRootPart.CFrame = camera.CFrame * binding.viewmodelRootOffset
+                            end
                         end
                     end)
             end)
@@ -934,6 +951,16 @@ local function applyNoWeaponSway()
                                         pcall(function()
                                             binding.swayJoint.C0 = binding.swayJointOriginalC0
                                         end)
+                                    end
+                                    if noWeaponSwayEnabled and not M.stopped
+                                        and binding.viewmodelRootPart and binding.viewmodelRootPart.Parent
+                                        and binding.viewmodelRootOffset then
+                                        local camera = workspace.CurrentCamera
+                                        if camera then
+                                            pcall(function()
+                                                binding.viewmodelRootPart.CFrame = camera.CFrame * binding.viewmodelRootOffset
+                                            end)
+                                        end
                                     end
                                     return result
                                 end))
@@ -1012,8 +1039,8 @@ local function applyNoWeaponSway()
     local hookActive = noWeaponSwayBinding.swayJoint ~= nil
     local callbackActive = noWeaponSwayBinding.viewmodelCallbackOriginal ~= nil
     setNoWeaponSwayStatus(callbackActive
-        and "Active | ACS sway joint locked"
-        or hookActive and "Active | ACS sway joint locked"
+        and "Active | ACS root and sway locked"
+        or hookActive and "Active | ACS root and sway locked"
         or "Active | ACS visual sway springs suppressed")
 end
 stopAutoShoot = function(status)
