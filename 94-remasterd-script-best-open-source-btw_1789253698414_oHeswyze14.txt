@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.35"
+local SCRIPT_VERSION = "v1.0.36"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -273,11 +273,13 @@ local function getMuzzleFrame(tool)
     end
     local camera = workspace.CurrentCamera
     if handle and handle:IsA("BasePart") then
-        -- First-person viewmodels can be rendered behind the camera even
-        -- though they are visible on screen. Move only the visual origin to
-        -- the camera-facing muzzle plane; keep the handle's firing direction.
+        -- First-person viewmodels can be rendered behind the camera after a
+        -- launcher finishes arming. In that state the handle's world-space
+        -- axis is an animation artifact and can point outside the viewport.
+        -- Keep the origin near the muzzle plane but use the camera's aim axis,
+        -- which is the direction ACS uses for the player's shot.
         if camera and (handle.Position - camera.CFrame.Position):Dot(camera.CFrame.LookVector) <= 0 then
-            local direction = handle.CFrame.LookVector
+            local direction = camera.CFrame.LookVector
             local position = camera.CFrame.Position + direction * 0.5
             return CFrame.new(position, position + direction), "muzzle/handle (camera corrected)"
         end
@@ -949,6 +951,7 @@ local function updateBallisticsVisual()
     local previous = muzzle.Position
     local drawn = 0
     local hitInstance, hitPosition
+    local stoppedAtCollision = false
     for index = 1, segments do
         local t = duration * index / segments
         local nextPoint = muzzle.Position + muzzle.LookVector * speed * t + acceleration * (0.5 * t * t)
@@ -959,6 +962,10 @@ local function updateBallisticsVisual()
                 if targetModel and not hitInstance then
                     hitInstance, hitPosition = hit.Instance, hit.Position
                 end
+                if M.ballisticsCollision then
+                    nextPoint = hit.Position
+                    stoppedAtCollision = true
+                end
             end
         end
         local fromPoint = camera:WorldToViewportPoint(previous)
@@ -966,9 +973,9 @@ local function updateBallisticsVisual()
         local line = ballisticLines[index]
         if not line then
             line = newDrawing("Line", {
-                Thickness = 2,
+                Thickness = 3,
                 Color = Color3.fromRGB(255, 205, 90),
-                Transparency = 0.9,
+                Transparency = 1,
             })
             ballisticLines[index] = line
         end
@@ -977,11 +984,14 @@ local function updateBallisticsVisual()
         line.Visible = fromPoint.Z > 0 and toPoint.Z > 0
         drawn += 1
         previous = nextPoint
+        if stoppedAtCollision then break end
     end
     for index = drawn + 1, #ballisticLines do ballisticLines[index].Visible = false end
     local hitName = updateBallisticHitBox(hitInstance, hitPosition, camera)
-    setBallisticsStatus(string.format("Active | %s | %.0f studs/s | drop %.2f | %d segments%s",
-        source, speed, acceleration.Magnitude, drawn, hitName and (" | hit " .. hitName) or ""))
+    setBallisticsStatus(string.format("Active | %s | %.0f studs/s | drop %.2f | %d segments%s%s",
+        source, speed, acceleration.Magnitude, drawn,
+        stoppedAtCollision and " | stopped at collision" or "",
+        hitName and (" | hit " .. hitName) or ""))
 end
 restoreNoRecoil = function()
     local binding = noRecoilBinding
@@ -1448,7 +1458,7 @@ local function initialize()
     ballisticsTab:CreateSlider({name = "Trajectory segments", range = {8, 64}, increment = 4,
         value = M.ballisticsSegments, flag = "BallisticsSegments",
         callback = function(v) M.ballisticsSegments = v end})
-    ballisticsTab:CreateToggle({name = "Impact raycast (trajectory never stops)", value = M.ballisticsCollision,
+    ballisticsTab:CreateToggle({name = "Stop at first collision", value = M.ballisticsCollision,
         flag = "BallisticsCollision", callback = function(v) M.ballisticsCollision = v end})
     ballisticsTab:CreateToggle({name = "Highlight predicted impact", value = M.ballisticsHitbox,
         flag = "BallisticsHitbox", callback = function(v)
