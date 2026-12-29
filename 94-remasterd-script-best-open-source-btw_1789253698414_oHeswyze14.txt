@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.36"
+local SCRIPT_VERSION = "v1.0.37"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -1089,6 +1089,18 @@ local function applyNoWeaponSway()
     if not environment then
         restoreNoWeaponSway()
         setNoWeaponSwayStatus("Equip a supported weapon")
+        return
+    end
+    -- Launcher viewmodels have a separate arming/rocket animation chain.
+    -- Pinning AnimBase or its Clone joint breaks that chain and leaves only
+    -- the arms visible after the camera moves. Keep ACS's native launcher
+    -- animation intact; the sway toggle remains available for regular guns.
+    local settings = type(environment.Settings) == "table" and environment.Settings or nil
+    local launcher = string.find(string.upper(weapon.Name), "RPG", 1, true) ~= nil
+        or (settings and settings.ExplosionType == "RPG")
+    if launcher then
+        restoreNoWeaponSway()
+        setNoWeaponSwayStatus("Skipped for launcher animation")
         return
     end
     if noWeaponSwayBinding

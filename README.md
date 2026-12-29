@@ -1,6 +1,6 @@
 # 94 Remastered admin toolkit
 
-Current script release: **v1.0.36**
+Current script release: **v1.0.37**
 
 The script's `SCRIPT_VERSION` constant is the source of truth for the menu subtitle and configuration filename. Bump it for each release and create a matching Git tag.
 
@@ -51,3 +51,4 @@ Release v1.0.33 corrects first-person launcher viewmodels whose world-space hand
 Release v1.0.34 ignores scenery when stopping/highlighting the preview, so lobby props and barriers no longer hide the RPG-22 trajectory before a player or vehicle target.
 Release v1.0.35 makes the trajectory itself non-colliding; raycasts are used only to find a player/vehicle for the impact box and never truncate the line.
 Release v1.0.36 fixes the RPG-22 post-arming viewmodel direction by using the camera aim axis when the handle is behind the camera, increases trajectory visibility, and restores an explicit stop-at-first-collision toggle.
+Release v1.0.37 keeps launcher animations native by skipping the no-sway viewmodel lock for RPG/launcher tools, preventing the weapon model from disappearing after camera movement.
