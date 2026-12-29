@@ -285,7 +285,7 @@ local function getMuzzleFrame(tool)
         local direction = directionPart.CFrame.LookVector
         local relative = camera.CFrame:PointToObjectSpace(previewPart.Position)
         local position = camera.CFrame:PointToWorldSpace(Vector3.new(
-            math.clamp(relative.X, -2, 2), math.clamp(relative.Y, -2, 2), -5))
+            math.clamp(relative.X, -2, 2), math.clamp(relative.Y, -2, 2), -3))
         return CFrame.new(position, position + direction), "RPG-22 camera preview"
     end
     if handle and handle:IsA("BasePart") then return handle.CFrame, "muzzle/handle" end
