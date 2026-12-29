@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.27"
+local SCRIPT_VERSION = "v1.0.28"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -154,12 +154,17 @@ local M = {
     requireADS = false, hitChance = 100, targetName = "None", rendered = 0,
     seen = 0, localShots = 0, redirected = 0, errors = 0, status = "Starting",
     lastError = "", lastTarget = "None", travelTime = 0, frameMs = 0,
+    ballistics = false, ballisticsDuration = 2, ballisticsSegments = 32,
+    ballisticsCollision = true, ballisticSample = nil,
     enemyColor = Color3.fromRGB(255, 105, 105), allyColor = Color3.fromRGB(100, 200, 255)
 }
 env.Remastered94Toolkit = M
 local connections, records, allDrawings = {}, {}, {}
 local window, dashboard, handler, original, wrapper
 local circle, targetDot
+local ballisticLines = {}
+local ballisticsConsole
+local ballisticsStatus = "Off"
 local restoreFireControls = function() end
 local stopAutoShoot = function() end
 local restoreNoRecoil = function() end
@@ -247,6 +252,27 @@ local function newDrawing(kind, props)
     d.Visible = false
     for k, v in props do d[k] = v end
     return d
+end
+local function setBallisticsStatus(status)
+    if ballisticsStatus == status then return end
+    ballisticsStatus = status
+    if ballisticsConsole then ballisticsConsole:Set(status) end
+end
+local function hideBallisticsLines()
+    for _, line in ipairs(ballisticLines) do line.Visible = false end
+end
+local function getMuzzleFrame(tool)
+    local viewmodel = viewmodelRoot()
+    local model = viewmodel and tool and viewmodel:FindFirstChild(tool.Name, true)
+    local handle = model and model:FindFirstChild("Handle", true)
+    if not (handle and handle:IsA("BasePart")) and tool then
+        local toolHandle = tool:FindFirstChild("Handle", true)
+        if toolHandle and toolHandle:IsA("BasePart") then handle = toolHandle end
+    end
+    if handle and handle:IsA("BasePart") then return handle.CFrame, "muzzle/handle" end
+    local camera = workspace.CurrentCamera
+    if camera then return camera.CFrame * CFrame.new(0, 0, -0.5), "camera fallback" end
+    return nil
 end
 local function hideRecord(record)
     record.visible = false
@@ -450,6 +476,15 @@ local function makeWrapper(nextFunction)
         M.seen += 1
         if localShot(origin, direction, speed, behavior, replicatedSettings) then
             M.localShots += 1
+            M.ballisticSample = {
+                weapon = behavior.SettingFolder,
+                origin = origin,
+                direction = direction,
+                speed = speed,
+                acceleration = typeof(behavior.Acceleration) == "Vector3"
+                    and behavior.Acceleration or nil,
+                at = os.clock(),
+            }
             applyShotModifiers(behavior)
             local ok, changed, candidate = pcall(redirect, origin, direction, speed, behavior)
             if ok then
@@ -754,6 +789,84 @@ local function currentShootEnvironment()
     if not ok or type(environment) ~= "table" or not environment.Equipped
         or type(environment.Shoot) ~= "function" then return nil end
     return environment, client, weapon
+end
+local function updateBallisticsVisual()
+    if not M.ballistics or M.stopped then
+        hideBallisticsLines()
+        if not M.ballistics then setBallisticsStatus("Off") end
+        return
+    end
+    local environment, _, weapon = currentShootEnvironment()
+    if not weapon then
+        hideBallisticsLines()
+        setBallisticsStatus("Equip a weapon")
+        return
+    end
+    local muzzle, source = getMuzzleFrame(weapon)
+    if not muzzle then
+        hideBallisticsLines()
+        setBallisticsStatus("Waiting for a muzzle / Handle")
+        return
+    end
+    local sample = M.ballisticSample
+    local useSample = sample and sample.weapon == weapon and os.clock() - sample.at < 10
+    local settings = environment and type(environment.Settings) == "table" and environment.Settings or nil
+    local speed = useSample and tonumber(sample.speed)
+        or settings and tonumber(settings.BSpeed)
+    speed = speed and speed > 0 and speed or 300
+    local acceleration = useSample and sample.acceleration or nil
+    if typeof(acceleration) ~= "Vector3" then
+        local drop = settings and tonumber(settings.BDrop) or 0
+        acceleration = Vector3.new(0, -workspace.Gravity * math.max(0, drop), 0)
+    end
+    local camera = workspace.CurrentCamera
+    if not camera then hideBallisticsLines(); return end
+    local segments = math.clamp(math.floor(tonumber(M.ballisticsSegments) or 32), 8, 64)
+    local duration = math.clamp(tonumber(M.ballisticsDuration) or 2, 0.25, 5)
+    local params
+    if M.ballisticsCollision then
+        params = RaycastParams.new()
+        params.FilterType = Enum.RaycastFilterType.Exclude
+        params.IgnoreWater = true
+        local ignored = {localPlayer.Character, weapon}
+        local viewmodel = viewmodelRoot()
+        if viewmodel then table.insert(ignored, viewmodel) end
+        params.FilterDescendantsInstances = ignored
+    end
+    local previous = muzzle.Position
+    local drawn = 0
+    local stoppedAtImpact = false
+    for index = 1, segments do
+        local t = duration * index / segments
+        local nextPoint = muzzle.Position + muzzle.LookVector * speed * t + acceleration * (0.5 * t * t)
+        if params then
+            local hit = workspace:Raycast(previous, nextPoint - previous, params)
+            if hit then
+                nextPoint = hit.Position
+                stoppedAtImpact = true
+            end
+        end
+        local fromPoint = camera:WorldToViewportPoint(previous)
+        local toPoint = camera:WorldToViewportPoint(nextPoint)
+        local line = ballisticLines[index]
+        if not line then
+            line = newDrawing("Line", {
+                Thickness = 2,
+                Color = Color3.fromRGB(255, 205, 90),
+                Transparency = 0.9,
+            })
+            ballisticLines[index] = line
+        end
+        line.From = Vector2.new(fromPoint.X, fromPoint.Y)
+        line.To = Vector2.new(toPoint.X, toPoint.Y)
+        line.Visible = fromPoint.Z > 0 and toPoint.Z > 0
+        drawn += 1
+        previous = nextPoint
+        if stoppedAtImpact then break end
+    end
+    for index = drawn + 1, #ballisticLines do ballisticLines[index].Visible = false end
+    setBallisticsStatus(string.format("Active | %s | %.0f studs/s | drop %.2f | %d segments",
+        source, speed, acceleration.Magnitude, drawn))
 end
 restoreNoRecoil = function()
     local binding = noRecoilBinding
@@ -1207,6 +1320,23 @@ local function initialize()
         flag = "WallPenetration", callback = function(v) M.wallPenetration = v end})
     weapons:CreateSlider({name = "Wall / vehicle penetration strength", range = {1, 5000}, increment = 25,
         value = M.wallPower, suffix = " power", flag = "WallPower", callback = function(v) M.wallPower = v end})
+    local ballisticsTab = window:CreateTab({name = "Ballistics"})
+    ballisticsTab:CreateToggle({name = "Shot trajectory visualizer", value = M.ballistics,
+        flag = "Ballistics", callback = function(v)
+            M.ballistics = v
+            setBallisticsStatus(v and "Waiting for a weapon" or "Off")
+            if not v then hideBallisticsLines() end
+        end})
+    ballisticsTab:CreateSlider({name = "Preview duration", range = {0.25, 5}, increment = 0.25,
+        value = M.ballisticsDuration, suffix = " sec", flag = "BallisticsDuration",
+        callback = function(v) M.ballisticsDuration = v end})
+    ballisticsTab:CreateSlider({name = "Trajectory segments", range = {8, 64}, increment = 4,
+        value = M.ballisticsSegments, flag = "BallisticsSegments",
+        callback = function(v) M.ballisticsSegments = v end})
+    ballisticsTab:CreateToggle({name = "Stop at first collision", value = M.ballisticsCollision,
+        flag = "BallisticsCollision", callback = function(v) M.ballisticsCollision = v end})
+    ballisticsConsole = ballisticsTab:CreateConsole({name = "Ballistics status", height = 60,
+        text = ballisticsStatus})
     local damageTab = window:CreateTab({name = "Damage Test"})
     local damagePlayers, damageByOption, damageHeaders = {"None"}, {}, {}
     local selectedDamagePlayer = "None"
@@ -1722,6 +1852,7 @@ local function initialize()
         if M.stopped then return end
         if window.unloaded then M.stop(); return end
         applyCameraSettings()
+        updateBallisticsVisual()
         local recoilOK, recoilError = pcall(applyNoRecoil)
         if not recoilOK then
             noRecoilEnabled = false
