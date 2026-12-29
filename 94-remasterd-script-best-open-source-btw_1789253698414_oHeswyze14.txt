@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.32"
+local SCRIPT_VERSION = "v1.0.33"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -271,8 +271,18 @@ local function getMuzzleFrame(tool)
         local toolHandle = tool:FindFirstChild("Handle", true)
         if toolHandle and toolHandle:IsA("BasePart") then handle = toolHandle end
     end
-    if handle and handle:IsA("BasePart") then return handle.CFrame, "muzzle/handle" end
     local camera = workspace.CurrentCamera
+    if handle and handle:IsA("BasePart") then
+        -- First-person viewmodels can be rendered behind the camera even
+        -- though they are visible on screen. Move only the visual origin to
+        -- the camera-facing muzzle plane; keep the handle's firing direction.
+        if camera and (handle.Position - camera.CFrame.Position):Dot(camera.CFrame.LookVector) <= 0 then
+            local direction = handle.CFrame.LookVector
+            local position = camera.CFrame.Position + direction * 0.5
+            return CFrame.new(position, position + direction), "muzzle/handle (camera corrected)"
+        end
+        return handle.CFrame, "muzzle/handle"
+    end
     if camera then return camera.CFrame * CFrame.new(0, 0, -0.5), "camera fallback" end
     return nil
 end

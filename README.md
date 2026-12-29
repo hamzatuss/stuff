@@ -1,6 +1,6 @@
 # 94 Remastered admin toolkit
 
-Current script release: **v1.0.32**
+Current script release: **v1.0.33**
 
 The script's `SCRIPT_VERSION` constant is the source of truth for the menu subtitle and configuration filename. Bump it for each release and create a matching Git tag.
 
@@ -47,3 +47,4 @@ Release v1.0.29 adds a filled predicted-impact box around the first player, vehi
 Release v1.0.30 filters that box to player characters and recognized vehicle models only, ignoring barriers, terrain, and scenery.
 Release v1.0.31 keeps the trajectory preview attached to launcher tools while ACS is transitioning their `Equipped/Shoot` state during equip animations.
 Release v1.0.32 fixes the non-stopping preview so collision detection can still identify a target without truncating the displayed trajectory.
+Release v1.0.33 corrects first-person launcher viewmodels whose world-space handle is behind the camera, keeping the RPG-22 trajectory visible from the camera-facing muzzle plane.
