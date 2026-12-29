@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.16"
+local SCRIPT_VERSION = "v1.0.17"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -172,6 +172,20 @@ local hiddenViewmodelParts = {}
 local function viewmodelRoot()
     local cameraFolder = workspace:FindFirstChild("Camera")
     return cameraFolder and cameraFolder:FindFirstChild("view_model")
+end
+local function getViewmodelPivot(viewmodel)
+    if not viewmodel then return nil end
+    if viewmodel:IsA("Model") then return viewmodel:GetPivot() end
+    if viewmodel:IsA("BasePart") then return viewmodel.CFrame end
+    return nil
+end
+local function setViewmodelPivot(viewmodel, pivot)
+    if not viewmodel or not pivot then return end
+    if viewmodel:IsA("Model") then
+        viewmodel:PivotTo(pivot)
+    elseif viewmodel:IsA("BasePart") then
+        viewmodel.CFrame = pivot
+    end
 end
 local function hideViewmodel()
     local viewmodel = viewmodelRoot()
@@ -849,6 +863,8 @@ local function applyNoWeaponSway()
             environment = environment, client = client, weapon = weapon,
             walkingOriginal = type(environment.Walking) == "boolean" and environment.Walking or nil,
             sway = type(environment.swayRecoil) == "table" and environment.swayRecoil or nil,
+            viewmodel = nil,
+            viewmodelRelative = nil,
             springs = {},
             patches = {},
         }
@@ -894,7 +910,22 @@ local function applyNoWeaponSway()
     end
     if noWeaponSwayBinding.walkingOriginal ~= nil then environment.Walking = false end
     for _, spring in ipairs(noWeaponSwayBinding.springs) do zeroRecoilSpring(spring) end
-    setNoWeaponSwayStatus("Active | movement / viewmodel sway suppressed")
+    -- ACS applies mouse-delta sway to the viewmodel after its spring updates.
+    -- Pin the viewmodel to its current camera-relative offset so that path is
+    -- neutralized without changing the actual camera or projectile direction.
+    local camera = workspace.CurrentCamera
+    local viewmodel = viewmodelRoot()
+    local pivot = getViewmodelPivot(viewmodel)
+    if camera and viewmodel and pivot then
+        if noWeaponSwayBinding.viewmodel ~= viewmodel or not noWeaponSwayBinding.viewmodelRelative then
+            noWeaponSwayBinding.viewmodel = viewmodel
+            noWeaponSwayBinding.viewmodelRelative = camera.CFrame:ToObjectSpace(pivot)
+        end
+        pcall(function()
+            setViewmodelPivot(viewmodel, camera.CFrame * noWeaponSwayBinding.viewmodelRelative)
+        end)
+    end
+    setNoWeaponSwayStatus("Active | mouse-look weapon sway suppressed")
 end
 stopAutoShoot = function(status)
     if autoShootActive and autoShootEnvironment and type(autoShootEnvironment.StopShooting) == "function" then
