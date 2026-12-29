@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.19"
+local SCRIPT_VERSION = "v1.0.20"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -874,10 +874,11 @@ local function applyNoWeaponSway()
                 environment[key] = false
             end
         end
-        -- Newer ACS loadouts omit `Walking` and drive the visible sway through
-        -- these camera springs instead. Keep the references and clear their
-        -- accumulated movement each frame as a compatible fallback.
-        for _, name in {"camera_x_spring", "camera_y_spring", "camera_z_spring"} do
+        -- This ACS build drives mouse-look/weapon motion through these visual
+        -- springs. Keep the references and clear their accumulated movement
+        -- each frame without touching the separate kick/recoil spring.
+        for _, name in {"camera_x_spring", "camera_y_spring", "camera_z_spring",
+            "viewmodel_artifical", "up_pos_spring", "up_spring", "up_spring_2", "vertical_spring"} do
             if type(environment[name]) == "table" then
                 table.insert(binding.springs, environment[name])
             end
