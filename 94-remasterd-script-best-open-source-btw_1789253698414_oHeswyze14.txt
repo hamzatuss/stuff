@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.33"
+local SCRIPT_VERSION = "v1.0.34"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -956,10 +956,11 @@ local function updateBallisticsVisual()
         if params then
             local hit = workspace:Raycast(previous, nextPoint - previous, params)
             if hit then
-                if not hitInstance then
+                local targetModel = getBallisticTargetModel(hit.Instance)
+                if targetModel and not hitInstance then
                     hitInstance, hitPosition = hit.Instance, hit.Position
                 end
-                if M.ballisticsCollision then
+                if M.ballisticsCollision and targetModel then
                     nextPoint = hit.Position
                     stoppedAtImpact = true
                 end
@@ -1453,7 +1454,7 @@ local function initialize()
     ballisticsTab:CreateSlider({name = "Trajectory segments", range = {8, 64}, increment = 4,
         value = M.ballisticsSegments, flag = "BallisticsSegments",
         callback = function(v) M.ballisticsSegments = v end})
-    ballisticsTab:CreateToggle({name = "Stop at first collision", value = M.ballisticsCollision,
+    ballisticsTab:CreateToggle({name = "Stop at first player / vehicle hit", value = M.ballisticsCollision,
         flag = "BallisticsCollision", callback = function(v) M.ballisticsCollision = v end})
     ballisticsTab:CreateToggle({name = "Highlight predicted impact", value = M.ballisticsHitbox,
         flag = "BallisticsHitbox", callback = function(v)
