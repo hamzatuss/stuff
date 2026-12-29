@@ -1,6 +1,6 @@
 # 94 Remastered admin toolkit
 
-Current script release: **v1.0.13**
+Current script release: **v1.0.14**
 
 The script's `SCRIPT_VERSION` constant is the source of truth for the menu subtitle and configuration filename. Bump it for each release and create a matching Git tag.
 
@@ -17,3 +17,4 @@ Release v1.0.10 applies pitch after ACS camera updates to the visible head/arms 
 Release v1.0.11 adds FOV-based auto-shooting with an independent visibility-check toggle.
 Release v1.0.12 removes the unused Anti-Aim feature and improves Auto-fire state, cooldowns, and status reporting.
 Release v1.0.13 adds a reversible ACS visual No Recoil toggle for camera/weapon recoil and recoil sway.
+Release v1.0.14 adds a separate reversible visual No Weapon Sway toggle for ACS movement/viewmodel sway.

@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.13"
+local SCRIPT_VERSION = "v1.0.14"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -163,6 +163,7 @@ local circle, targetDot
 local restoreFireControls = function() end
 local stopAutoShoot = function() end
 local restoreNoRecoil = function() end
+local restoreNoWeaponSway = function() end
 local cameraThirdPerson = false
 local cameraUnlockZoom = false
 local cameraOriginalCaptured = false
@@ -268,6 +269,7 @@ function M.stop()
     pcall(restoreFireControls)
     pcall(stopAutoShoot)
     pcall(restoreNoRecoil)
+    pcall(restoreNoWeaponSway)
     pcall(restoreCameraSettings)
     if handler and wrapper and handler.SimulateProjectile == wrapper then
         pcall(function() handler.SimulateProjectile = original end)
@@ -721,10 +723,20 @@ local noRecoilBinding
 local noRecoilToggle
 local noRecoilStatus = "Off"
 local noRecoilConsole
+local noWeaponSwayEnabled = false
+local noWeaponSwayBinding
+local noWeaponSwayToggle
+local noWeaponSwayStatus = "Off"
+local noWeaponSwayConsole
 local function setNoRecoilStatus(status)
     if noRecoilStatus == status then return end
     noRecoilStatus = status
     if noRecoilConsole then noRecoilConsole:Set(status) end
+end
+local function setNoWeaponSwayStatus(status)
+    if noWeaponSwayStatus == status then return end
+    noWeaponSwayStatus = status
+    if noWeaponSwayConsole then noWeaponSwayConsole:Set(status) end
 end
 local function setAutoShootStatus(status)
     if autoShootStatus == status then return end
@@ -797,6 +809,71 @@ local function applyNoRecoil()
         zeroRecoilSpring(environment[name])
     end
     setNoRecoilStatus("Active | visual recoil and sway suppressed")
+end
+restoreNoWeaponSway = function()
+    local binding = noWeaponSwayBinding
+    noWeaponSwayBinding = nil
+    if not binding then return end
+    local environment = binding.environment
+    if not environment then return end
+    if binding.walkingOriginal ~= nil and environment.Walking ~= binding.walkingOriginal then
+        environment.Walking = binding.walkingOriginal
+    end
+    for _, patch in ipairs(binding.patches or {}) do
+        if environment[patch.key] == patch.noop then
+            environment[patch.key] = patch.original
+        end
+    end
+end
+local function applyNoWeaponSway()
+    if not noWeaponSwayEnabled or M.stopped then
+        restoreNoWeaponSway()
+        if not noWeaponSwayEnabled then setNoWeaponSwayStatus("Off") end
+        return
+    end
+    local environment, client, weapon = currentShootEnvironment()
+    if not environment then
+        restoreNoWeaponSway()
+        setNoWeaponSwayStatus("Equip a supported weapon")
+        return
+    end
+    if noWeaponSwayBinding
+        and (noWeaponSwayBinding.client ~= client or noWeaponSwayBinding.weapon ~= weapon) then
+        restoreNoWeaponSway()
+    end
+    if not noWeaponSwayBinding then
+        local binding = {
+            environment = environment, client = client, weapon = weapon,
+            walkingOriginal = type(environment.Walking) == "boolean" and environment.Walking or nil,
+            patches = {},
+        }
+        -- ACS uses this environment flag to gate the movement/viewmodel sway
+        -- path. Keep the original value so loadout swaps and unload are safe.
+        if binding.walkingOriginal ~= nil then
+            environment.Walking = false
+        end
+        -- Some ACS weapon variants expose an explicit movement sway switch.
+        -- Patch only clearly named boolean switches; never touch recoil's
+        -- `swayRecoil` table because No Recoil owns that hook.
+        for key, value in pairs(environment) do
+            local name = string.lower(tostring(key))
+            local movementSway = name == "weaponsway" or name == "walksway"
+                or name == "swayenabled" or name == "bobenabled"
+            if movementSway and type(value) == "boolean" then
+                table.insert(binding.patches, {key = key, original = value, noop = false})
+                environment[key] = false
+            end
+        end
+        noWeaponSwayBinding = binding
+    end
+    -- If ACS exposes no movement flag, report it instead of silently claiming
+    -- success. This keeps the toggle honest on unsupported loadouts.
+    if noWeaponSwayBinding.walkingOriginal == nil and #noWeaponSwayBinding.patches == 0 then
+        setNoWeaponSwayStatus("No movement-sway hook found for this weapon")
+        return
+    end
+    if noWeaponSwayBinding.walkingOriginal ~= nil then environment.Walking = false end
+    setNoWeaponSwayStatus("Active | movement weapon sway suppressed")
 end
 stopAutoShoot = function(status)
     if autoShootActive and autoShootEnvironment and type(autoShootEnvironment.StopShooting) == "function" then
@@ -936,6 +1013,13 @@ local function initialize()
             setNoRecoilStatus(v and "Waiting for a supported weapon" or "Off")
         end})
     noRecoilConsole = weapons:CreateConsole({name = "Recoil status", height = 50, text = noRecoilStatus})
+    noWeaponSwayToggle = weapons:CreateToggle({name = "No weapon sway — visual", value = false, flag = "NoWeaponSway",
+        callback = function(v)
+            noWeaponSwayEnabled = v
+            if not v then restoreNoWeaponSway() end
+            setNoWeaponSwayStatus(v and "Waiting for a supported weapon" or "Off")
+        end})
+    noWeaponSwayConsole = weapons:CreateConsole({name = "Weapon sway status", height = 50, text = noWeaponSwayStatus})
     weapons:CreateToggle({name = "Shoot through walls / vehicles — guns", value = false,
         flag = "WallPenetration", callback = function(v) M.wallPenetration = v end})
     weapons:CreateSlider({name = "Wall / vehicle penetration strength", range = {1, 5000}, increment = 25,
@@ -1461,6 +1545,13 @@ local function initialize()
             pcall(restoreNoRecoil)
             setNoRecoilStatus("Failed: " .. tostring(recoilError))
             if noRecoilToggle then noRecoilToggle:Set(false, true) end
+        end
+        local swayOK, swayError = pcall(applyNoWeaponSway)
+        if not swayOK then
+            noWeaponSwayEnabled = false
+            pcall(restoreNoWeaponSway)
+            setNoWeaponSwayStatus("Failed: " .. tostring(swayError))
+            if noWeaponSwayToggle then noWeaponSwayToggle:Set(false, true) end
         end
         local start = os.clock()
         espElapsed += dt; aimElapsed += dt; statusElapsed += dt
