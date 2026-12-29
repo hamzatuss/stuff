@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.30"
+local SCRIPT_VERSION = "v1.0.31"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -881,13 +881,25 @@ local function currentShootEnvironment()
         or type(environment.Shoot) ~= "function" then return nil end
     return environment, client, weapon
 end
+local function currentBallisticsContext()
+    local character = localPlayer.Character
+    local weapon = character and character:FindFirstChildOfClass("Tool")
+    if not weapon then return nil, nil, nil end
+    local saude = character and character:FindFirstChild("Saude")
+    local client = saude and saude:FindFirstChild("ACS_Client")
+    local environment
+    if client then pcall(function() environment = getsenv(client) end) end
+    -- Launchers can briefly clear ACS.Equipped/Shoot during their equip
+    -- animation; the visualizer only needs the tool and ballistic settings.
+    return type(environment) == "table" and environment or nil, client, weapon
+end
 local function updateBallisticsVisual()
     if not M.ballistics or M.stopped then
         hideBallisticsLines()
         if not M.ballistics then setBallisticsStatus("Off") end
         return
     end
-    local environment, _, weapon = currentShootEnvironment()
+    local environment, _, weapon = currentBallisticsContext()
     if not weapon then
         hideBallisticsLines()
         setBallisticsStatus("Equip a weapon")
