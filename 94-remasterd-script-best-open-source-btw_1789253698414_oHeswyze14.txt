@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.11"
+local SCRIPT_VERSION = "v1.0.12"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -223,110 +223,6 @@ local function applyCameraSettings()
         localPlayer.CameraMinZoomDistance = cameraThirdPerson and 6 or 0.5
     end)
 end
-local antiAimEnabled = false
-local antiAimYawMode = "Off"
-local antiAimPitchMode = "Off"
-local antiAimYawAngle = 180
-local antiAimPitchAngle = 45
-local antiAimSpinSpeed = 360
-local antiAimJitterAngle = 90
-local antiAimRandomInterval = 0.25
-local antiAimCameraRelative = false
-local antiAimClock = 0
-local antiAimNextRandom = 0
-local antiAimRandomYaw, antiAimRandomPitch = 0, 0
-local antiAimCharacter, antiAimOriginalAutoRotate
-local antiAimNeck, antiAimOriginalNeckC0
-local antiAimRenderName = "Remastered94ToolkitAntiAim"
-local function findHeadNeck(character)
-    for _, joint in character:GetDescendants() do
-        if joint:IsA("Motor6D") and joint.Name == "Neck" and joint.Part1 and joint.Part1.Name == "Head" then
-            return joint
-        end
-    end
-end
-local function restoreAntiAim()
-    if antiAimNeck and antiAimNeck.Parent and antiAimOriginalNeckC0 then
-        pcall(function() antiAimNeck.C0 = antiAimOriginalNeckC0 end)
-    end
-    if antiAimCharacter then
-        local humanoid = antiAimCharacter:FindFirstChildOfClass("Humanoid")
-        if humanoid and antiAimOriginalAutoRotate ~= nil then
-            pcall(function() humanoid.AutoRotate = antiAimOriginalAutoRotate end)
-        end
-    end
-    antiAimCharacter, antiAimOriginalAutoRotate = nil, nil
-    antiAimNeck, antiAimOriginalNeckC0 = nil, nil
-end
-local function updateAntiAim(dt)
-    if not antiAimEnabled then restoreAntiAim(); return end
-    local character = localPlayer.Character
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    local root = character and character:FindFirstChild("HumanoidRootPart")
-    if not character or not humanoid or humanoid.Health <= 0 or not root or humanoid.SeatPart then
-        restoreAntiAim()
-        return
-    end
-    if antiAimCharacter ~= character then
-        restoreAntiAim()
-        antiAimCharacter, antiAimOriginalAutoRotate = character, humanoid.AutoRotate
-    end
-    if not antiAimNeck or not antiAimNeck.Parent then
-        antiAimNeck = findHeadNeck(character)
-        antiAimOriginalNeckC0 = antiAimNeck and antiAimNeck.C0 or nil
-    end
-    humanoid.AutoRotate = false
-    antiAimClock += dt
-    if antiAimClock >= antiAimNextRandom then
-        antiAimNextRandom = antiAimClock + math.max(0.05, antiAimRandomInterval)
-        antiAimRandomYaw = math.rad(math.random(-180, 180))
-        antiAimRandomPitch = math.rad(math.random(-math.abs(antiAimPitchAngle), math.abs(antiAimPitchAngle)))
-    end
-    local _, currentYaw = root.CFrame:ToOrientation()
-    local cameraPitch, cameraYaw = 0, currentYaw
-    local camera = workspace.CurrentCamera
-    if camera then cameraPitch, cameraYaw = camera.CFrame:ToOrientation() end
-    local yawOffset
-    if antiAimYawMode == "Static" then
-        yawOffset = math.rad(antiAimYawAngle)
-    elseif antiAimYawMode == "Spin" then
-        yawOffset = antiAimClock * math.rad(antiAimSpinSpeed)
-    elseif antiAimYawMode == "Jitter" then
-        local sign = math.floor(antiAimClock / math.max(0.05, antiAimRandomInterval)) % 2 == 0 and 1 or -1
-        yawOffset = math.rad(antiAimYawAngle) + sign * math.rad(antiAimJitterAngle)
-    elseif antiAimYawMode == "Random" then
-        yawOffset = antiAimRandomYaw
-    end
-    local yaw = antiAimCameraRelative and (cameraYaw + (yawOffset or 0)) or (yawOffset or currentYaw)
-    local pitchOffset = 0
-    if antiAimPitchMode == "Up" or antiAimPitchMode == "Static" then
-        pitchOffset = math.rad(antiAimPitchAngle)
-    elseif antiAimPitchMode == "Down" then
-        pitchOffset = -math.rad(antiAimPitchAngle)
-    elseif antiAimPitchMode == "Spin" then
-        pitchOffset = math.sin(antiAimClock * math.rad(antiAimSpinSpeed)) * math.rad(antiAimPitchAngle)
-    elseif antiAimPitchMode == "Jitter" then
-        local sign = math.floor(antiAimClock / math.max(0.05, antiAimRandomInterval)) % 2 == 0 and 1 or -1
-        pitchOffset = sign * math.rad(antiAimPitchAngle)
-    elseif antiAimPitchMode == "Random" then
-        pitchOffset = antiAimRandomPitch
-    end
-    local pitch = antiAimCameraRelative and (cameraPitch + pitchOffset) or pitchOffset
-    pcall(function()
-        root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, yaw, 0)
-        if antiAimNeck and antiAimOriginalNeckC0 then
-            -- ACS resets Neck.Transform every frame, so offset the visible head joint C0.
-            antiAimNeck.C0 = antiAimOriginalNeckC0 * CFrame.Angles(-pitch, 0, 0)
-        end
-        local cameraFolder = workspace:FindFirstChild("Camera")
-        local viewmodel = cameraFolder and cameraFolder:FindFirstChild("view_model")
-        local viewmodelBase = viewmodel and viewmodel:FindFirstChild("AnimBase")
-        if viewmodelBase and viewmodelBase:IsA("BasePart") and math.abs(pitch) > 0.0001 then
-            -- ACS rebuilds this camera-relative part before our high-priority hook.
-            viewmodelBase.CFrame = viewmodelBase.CFrame * CFrame.Angles(-pitch, 0, 0)
-        end
-    end)
-end
 local ammoFault, fireFault
 local function normalizePart(value)
     local part = type(value) == "table" and value[1] or value
@@ -371,8 +267,6 @@ function M.stop()
     pcall(restoreFireControls)
     pcall(stopAutoShoot)
     pcall(restoreCameraSettings)
-    pcall(restoreAntiAim)
-    pcall(function() RunService:UnbindFromRenderStep(antiAimRenderName) end)
     if handler and wrapper and handler.SimulateProjectile == wrapper then
         pcall(function() handler.SimulateProjectile = original end)
     end
@@ -814,8 +708,17 @@ local autoShootEnabled = false
 local autoShootVisibility = true
 local autoShootActive = false
 local autoShootEnvironment
+local autoShootClient
+local autoShootWeapon
 local autoShootNext = 0
 local autoShootToggle
+local autoShootStatus = "Off"
+local autoShootConsole
+local function setAutoShootStatus(status)
+    if autoShootStatus == status then return end
+    autoShootStatus = status
+    if autoShootConsole then autoShootConsole:Set(status) end
+end
 local function currentShootEnvironment()
     local character = localPlayer.Character
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -826,32 +729,41 @@ local function currentShootEnvironment()
     local ok, environment = pcall(getsenv, client)
     if not ok or type(environment) ~= "table" or not environment.Equipped
         or type(environment.Shoot) ~= "function" then return nil end
-    return environment
+    return environment, client, weapon
 end
-stopAutoShoot = function()
+stopAutoShoot = function(status)
     if autoShootActive and autoShootEnvironment and type(autoShootEnvironment.StopShooting) == "function" then
         pcall(autoShootEnvironment.StopShooting)
     end
-    autoShootActive, autoShootEnvironment, autoShootNext = false, nil, 0
+    autoShootActive, autoShootEnvironment, autoShootClient, autoShootWeapon, autoShootNext = false, nil, nil, nil, 0
+    if status then setAutoShootStatus(status) end
+end
+local function getAutoShootInterval(environment)
+    local interval = 0.12
+    local ok, native = pcall(debug.getupvalue, environment.Shoot, 5)
+    if ok and type(native) == "number" and native > 0 and native <= 10 then interval = native end
+    if M.customFireRate then interval = 60 / math.clamp(M.fireRPM, 60, 3600) end
+    return math.clamp(interval, 0.04, 1)
 end
 local function updateAutoShoot()
     if not autoShootEnabled or M.stopped or UIS:GetFocusedTextBox() or (M.requireADS and not adsActive()) then
-        stopAutoShoot()
+        stopAutoShoot(autoShootEnabled and "Waiting for ADS / focused input" or "Off")
         return
     end
     local camera = workspace.CurrentCamera
-    if not camera then stopAutoShoot(); return end
+    if not camera then stopAutoShoot("Camera unavailable"); return end
     local candidate = selectTarget(camera.CFrame.Position, autoShootVisibility)
     if not candidate then
-        stopAutoShoot()
+        M.targetName = "None"
+        stopAutoShoot("Waiting for a target inside aim FOV")
         return
     end
-    local environment = currentShootEnvironment()
+    local environment, client, weapon = currentShootEnvironment()
     if not environment then
-        stopAutoShoot()
+        stopAutoShoot("Equip a supported weapon")
         return
     end
-    if autoShootEnvironment and autoShootEnvironment ~= environment then stopAutoShoot() end
+    if autoShootClient and (autoShootClient ~= client or autoShootWeapon ~= weapon) then stopAutoShoot("Weapon changed") end
     local now = os.clock()
     local mode = type(environment.Settings) == "table" and environment.Settings.Mode or "Semi"
     if mode == "Auto" then
@@ -862,23 +774,32 @@ local function updateAutoShoot()
                 M.lastError = "Auto-shoot: " .. tostring(err)
                 autoShootEnabled = false
                 if autoShootToggle then autoShootToggle:Set(false, true) end
-                stopAutoShoot()
+                stopAutoShoot("ACS Shoot failed: " .. tostring(err))
                 return
             end
-            autoShootActive, autoShootEnvironment = true, environment
+            autoShootActive, autoShootEnvironment, autoShootClient, autoShootWeapon = true, environment, client, weapon
         end
-    elseif now >= autoShootNext then
+    else
+        if autoShootActive then stopAutoShoot("Semi / burst shot cycle") end
+        if now < autoShootNext then
+            setAutoShootStatus(string.format("Tracking %s | waiting for cooldown", candidate.player.Name))
+            M.targetName = candidate.player.Name
+            return
+        end
         local ok, err = pcall(environment.Shoot)
         if not ok then
             M.errors += 1
             M.lastError = "Auto-shoot: " .. tostring(err)
             autoShootEnabled = false
             if autoShootToggle then autoShootToggle:Set(false, true) end
-            stopAutoShoot()
+            stopAutoShoot("ACS Shoot failed: " .. tostring(err))
             return
         end
-        autoShootEnvironment, autoShootNext = environment, now + 0.12
+        autoShootEnvironment, autoShootClient, autoShootWeapon = environment, client, weapon
+        autoShootNext = now + getAutoShootInterval(environment)
     end
+    setAutoShootStatus(string.format("Firing at %s | %s%s", candidate.player.Name, mode,
+        autoShootVisibility and " | visible" or " | visibility off"))
     M.targetName = candidate.player.Name
 end
 local function initialize()
@@ -916,6 +837,7 @@ local function initialize()
         end})
     aim:CreateToggle({name = "Auto-shoot visibility check", value = autoShootVisibility, flag = "AutoShootVisibility",
         callback = function(v) autoShootVisibility = v end})
+    autoShootConsole = aim:CreateConsole({name = "Auto-shoot status", height = 60, text = autoShootStatus})
     aim:CreateDropdown({name = "Target part", options = {"Head", "Torso", "HumanoidRootPart"},
         value = M.targetPart, flag = "AimPart", callback = function(v) M.targetPart = normalizePart(v) end})
     aim:CreateSlider({name = "Aim radius", range = {25, 600}, increment = 5, value = M.radius,
@@ -944,46 +866,6 @@ local function initialize()
         flag = "WallPenetration", callback = function(v) M.wallPenetration = v end})
     weapons:CreateSlider({name = "Wall / vehicle penetration strength", range = {1, 5000}, increment = 25,
         value = M.wallPower, suffix = " power", flag = "WallPower", callback = function(v) M.wallPower = v end})
-    local antiAimTab = window:CreateTab({name = "Anti-Aim"})
-    local antiAimStatus = "Anti-aim is off."
-    local antiAimConsole
-    local function refreshAntiAimStatus()
-        antiAimStatus = antiAimEnabled
-            and string.format("Active | Yaw: %s | Pitch: %s | Ref: %s", antiAimYawMode, antiAimPitchMode,
-                antiAimCameraRelative and "Camera" or "World")
-            or "Anti-aim is off."
-        if antiAimConsole then antiAimConsole:Set(antiAimStatus) end
-    end
-    antiAimTab:CreateToggle({name = "Anti-aim", value = false, flag = "AntiAim",
-        callback = function(v)
-            antiAimEnabled = v
-            if not v then restoreAntiAim() end
-            refreshAntiAimStatus()
-        end})
-    antiAimTab:CreateToggle({name = "Camera-relative reference", value = false, flag = "AntiAimCameraRelative",
-        callback = function(v)
-            antiAimCameraRelative = v
-            refreshAntiAimStatus()
-        end})
-    antiAimTab:CreateDropdown({name = "Yaw mode", options = {"Off", "Static", "Spin", "Jitter", "Random"},
-        value = antiAimYawMode, flag = "AntiAimYawMode", callback = function(v)
-            antiAimYawMode = v; refreshAntiAimStatus()
-        end})
-    antiAimTab:CreateDropdown({name = "Pitch mode", options = {"Off", "Up", "Down", "Spin", "Jitter", "Random"},
-        value = antiAimPitchMode, flag = "AntiAimPitchMode", callback = function(v)
-            antiAimPitchMode = v; refreshAntiAimStatus()
-        end})
-    antiAimTab:CreateSlider({name = "Yaw angle", range = {0, 360}, increment = 5, value = antiAimYawAngle,
-        suffix = "°", flag = "AntiAimYawAngle", callback = function(v) antiAimYawAngle = v end})
-    antiAimTab:CreateSlider({name = "Pitch angle", range = {0, 89}, increment = 1, value = antiAimPitchAngle,
-        suffix = "°", flag = "AntiAimPitchAngle", callback = function(v) antiAimPitchAngle = v end})
-    antiAimTab:CreateSlider({name = "Spin speed", range = {30, 1440}, increment = 30, value = antiAimSpinSpeed,
-        suffix = "°/s", flag = "AntiAimSpinSpeed", callback = function(v) antiAimSpinSpeed = v end})
-    antiAimTab:CreateSlider({name = "Jitter angle", range = {0, 180}, increment = 5, value = antiAimJitterAngle,
-        suffix = "°", flag = "AntiAimJitterAngle", callback = function(v) antiAimJitterAngle = v end})
-    antiAimTab:CreateSlider({name = "Random interval", range = {0.05, 1}, increment = 0.05, value = antiAimRandomInterval,
-        suffix = " s", flag = "AntiAimRandomInterval", callback = function(v) antiAimRandomInterval = v end})
-    antiAimConsole = antiAimTab:CreateConsole({name = "Anti-aim status", height = 60, text = antiAimStatus})
     local damageTab = window:CreateTab({name = "Damage Test"})
     local damagePlayers, damageByOption, damageHeaders = {"None"}, {}, {}
     local selectedDamagePlayer = "None"
@@ -1494,7 +1376,6 @@ local function initialize()
     wrapper = makeWrapper(original)
     handler.SimulateProjectile = wrapper
     M.status = "ACS adapter installed"
-    RunService:BindToRenderStep(antiAimRenderName, Enum.RenderPriority.Camera.Value + 50, updateAntiAim)
     local espElapsed, aimElapsed, statusElapsed = 0, 0, 0
     table.insert(connections, RunService.RenderStepped:Connect(function(dt)
         if M.stopped then return end
@@ -1524,7 +1405,11 @@ local function initialize()
                     if autoShootToggle then autoShootToggle:Set(false, true) end
                 end
                 local candidate = M.silent and adsActive() and not UIS:GetFocusedTextBox() and selectTarget(camera.CFrame.Position)
-                M.targetName = candidate and candidate.player.Name or "None"
+                if candidate then
+                    M.targetName = candidate.player.Name
+                elseif not autoShootEnabled then
+                    M.targetName = "None"
+                end
                 targetDot.Visible = false
                 if candidate and M.showCircle then
                     local q, visible = camera:WorldToViewportPoint(candidate.part.Position)

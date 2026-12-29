@@ -1,6 +1,6 @@
 # 94 Remastered admin toolkit
 
-Current script release: **v1.0.11**
+Current script release: **v1.0.12**
 
 The script's `SCRIPT_VERSION` constant is the source of truth for the menu subtitle and configuration filename. Bump it for each release and create a matching Git tag.
 
@@ -15,3 +15,4 @@ Release v1.0.8 adds a local Anti-Aim tab with configurable yaw/pitch, spin, jitt
 Release v1.0.9 applies pitch to the head joint only and adds an optional camera-relative reference mode.
 Release v1.0.10 applies pitch after ACS camera updates to the visible head/arms rig and viewmodel.
 Release v1.0.11 adds FOV-based auto-shooting with an independent visibility-check toggle.
+Release v1.0.12 removes the unused Anti-Aim feature and improves Auto-fire state, cooldowns, and status reporting.
