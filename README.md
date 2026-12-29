@@ -1,6 +1,6 @@
 # 94 Remastered admin toolkit
 
-Current script release: **v1.0.31**
+Current script release: **v1.0.32**
 
 The script's `SCRIPT_VERSION` constant is the source of truth for the menu subtitle and configuration filename. Bump it for each release and create a matching Git tag.
 
@@ -46,3 +46,4 @@ Release v1.0.28 adds the Ballistics tab with a local shot-trajectory preview usi
 Release v1.0.29 adds a filled predicted-impact box around the first player, vehicle, or world object intersected by the preview path.
 Release v1.0.30 filters that box to player characters and recognized vehicle models only, ignoring barriers, terrain, and scenery.
 Release v1.0.31 keeps the trajectory preview attached to launcher tools while ACS is transitioning their `Equipped/Shoot` state during equip animations.
+Release v1.0.32 fixes the non-stopping preview so collision detection can still identify a target without truncating the displayed trajectory.

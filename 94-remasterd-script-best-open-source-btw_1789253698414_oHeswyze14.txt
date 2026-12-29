@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.31"
+local SCRIPT_VERSION = "v1.0.32"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -949,8 +949,10 @@ local function updateBallisticsVisual()
                 if not hitInstance then
                     hitInstance, hitPosition = hit.Instance, hit.Position
                 end
-                nextPoint = hit.Position
-                stoppedAtImpact = M.ballisticsCollision
+                if M.ballisticsCollision then
+                    nextPoint = hit.Position
+                    stoppedAtImpact = true
+                end
             end
         end
         local fromPoint = camera:WorldToViewportPoint(previous)
