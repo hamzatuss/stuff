@@ -4,6 +4,17 @@ Current script release: **v1.0.18**
 
 The script's `SCRIPT_VERSION` constant is the source of truth for the menu subtitle and configuration filename. Bump it for each release and create a matching Git tag.
 
+## Cache-safe loader
+
+Do not load the script through a cached worker URL or a bare `/main/` URL. Use a changing query string when fetching the GitHub file:
+
+```lua
+local url = "https://raw.githubusercontent.com/hamzatuss/stuff/main/94-remasterd-script-best-open-source-btw_1789253698414_oHeswyze14.txt?cb=" .. DateTime.now().UnixTimestampMillis
+loadstring(game:HttpGet(url))()
+```
+
+For a pinned release, use the tag URL (for example `/v1.0.18/`) instead of `/main/`; tags are immutable and avoid branch-CDN delay.
+
 Release v1.0.1 removed the unreliable client-only godmode path that caused post-death lag; reliable godmode requires a server-side damage exemption.
 Release v1.0.2 adds the Utilities tab with instant reanimate prompt handling.
 Release v1.0.3 adds a separate instant flag-capture prompt toggle in Utilities.
