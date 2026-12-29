@@ -277,8 +277,10 @@ local function getMuzzleFrame(tool)
     -- only; all other weapons keep the v1.0.30 muzzle path unchanged.
     if handle and handle:IsA("BasePart") and tool and tool.Name == "RPG-22"
         and camera and (handle.Position - camera.CFrame.Position):Dot(camera.CFrame.LookVector) <= 0 then
-        local direction = camera.CFrame.LookVector
-        local relative = camera.CFrame:PointToObjectSpace(handle.Position)
+        local aimPart = model and model:FindFirstChild("AimPart", true)
+        local previewPart = aimPart and aimPart:IsA("BasePart") and aimPart or handle
+        local direction = previewPart.CFrame.LookVector
+        local relative = camera.CFrame:PointToObjectSpace(previewPart.Position)
         local position = camera.CFrame:PointToWorldSpace(Vector3.new(
             math.clamp(relative.X, -2, 2), math.clamp(relative.Y, -2, 2), -5))
         return CFrame.new(position, position + direction), "RPG-22 camera preview"
