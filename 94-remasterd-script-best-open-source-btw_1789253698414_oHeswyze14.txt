@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.12"
+local SCRIPT_VERSION = "v1.0.13"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -162,6 +162,7 @@ local window, dashboard, handler, original, wrapper
 local circle, targetDot
 local restoreFireControls = function() end
 local stopAutoShoot = function() end
+local restoreNoRecoil = function() end
 local cameraThirdPerson = false
 local cameraUnlockZoom = false
 local cameraOriginalCaptured = false
@@ -266,6 +267,7 @@ function M.stop()
     table.clear(connections)
     pcall(restoreFireControls)
     pcall(stopAutoShoot)
+    pcall(restoreNoRecoil)
     pcall(restoreCameraSettings)
     if handler and wrapper and handler.SimulateProjectile == wrapper then
         pcall(function() handler.SimulateProjectile = original end)
@@ -714,6 +716,16 @@ local autoShootNext = 0
 local autoShootToggle
 local autoShootStatus = "Off"
 local autoShootConsole
+local noRecoilEnabled = false
+local noRecoilBinding
+local noRecoilToggle
+local noRecoilStatus = "Off"
+local noRecoilConsole
+local function setNoRecoilStatus(status)
+    if noRecoilStatus == status then return end
+    noRecoilStatus = status
+    if noRecoilConsole then noRecoilConsole:Set(status) end
+end
 local function setAutoShootStatus(status)
     if autoShootStatus == status then return end
     autoShootStatus = status
@@ -730,6 +742,61 @@ local function currentShootEnvironment()
     if not ok or type(environment) ~= "table" or not environment.Equipped
         or type(environment.Shoot) ~= "function" then return nil end
     return environment, client, weapon
+end
+restoreNoRecoil = function()
+    local binding = noRecoilBinding
+    noRecoilBinding = nil
+    if not binding then return end
+    local environment = binding.environment
+    if environment then
+        if environment.recoil == binding.recoilNoop then environment.recoil = binding.recoilOriginal end
+        if environment.uglrecoil == binding.uglrecoilNoop then environment.uglrecoil = binding.uglrecoilOriginal end
+    end
+    if binding.sway and binding.sway.accelerate == binding.swayNoop then
+        binding.sway.accelerate = binding.swayOriginal
+    end
+end
+local function zeroRecoilSpring(spring)
+    if type(spring) ~= "table" then return end
+    pcall(function() spring.position = 0 end)
+    pcall(function() spring.target = 0 end)
+    pcall(function() spring.velocity = 0 end)
+end
+local function applyNoRecoil()
+    if not noRecoilEnabled or M.stopped then
+        restoreNoRecoil()
+        if not noRecoilEnabled then setNoRecoilStatus("Off") end
+        return
+    end
+    local environment, client, weapon = currentShootEnvironment()
+    if not environment then
+        restoreNoRecoil()
+        setNoRecoilStatus("Equip a supported weapon")
+        return
+    end
+    if noRecoilBinding and (noRecoilBinding.client ~= client or noRecoilBinding.weapon ~= weapon) then
+        restoreNoRecoil()
+    end
+    if not noRecoilBinding then
+        local sway = type(environment.swayRecoil) == "table" and environment.swayRecoil or nil
+        local binding = {
+            environment = environment, client = client, weapon = weapon, sway = sway,
+            recoilOriginal = environment.recoil, uglrecoilOriginal = environment.uglrecoil,
+            swayOriginal = sway and sway.accelerate,
+        }
+        binding.recoilNoop = function(...) end
+        binding.uglrecoilNoop = function(...) end
+        binding.swayNoop = function(...) end
+        if type(binding.recoilOriginal) == "function" then environment.recoil = binding.recoilNoop end
+        if type(binding.uglrecoilOriginal) == "function" then environment.uglrecoil = binding.uglrecoilNoop end
+        if sway and type(binding.swayOriginal) == "function" then sway.accelerate = binding.swayNoop end
+        noRecoilBinding = binding
+    end
+    environment.Recoil = CFrame.identity
+    for _, name in {"camera_x_spring", "camera_y_spring", "camera_z_spring", "kick_spring"} do
+        zeroRecoilSpring(environment[name])
+    end
+    setNoRecoilStatus("Active | visual recoil and sway suppressed")
 end
 stopAutoShoot = function(status)
     if autoShootActive and autoShootEnvironment and type(autoShootEnvironment.StopShooting) == "function" then
@@ -862,6 +929,13 @@ local function initialize()
         value = M.fireRPM, suffix = " RPM", flag = "FireRPM", callback = function(v) M.fireRPM = v end})
     local holdToggle = weapons:CreateToggle({name = "Hold mouse to fire — guns / RPG", value = false,
         flag = "HoldToFire", callback = function(v) fireFault = nil; M.holdToFire = v end})
+    noRecoilToggle = weapons:CreateToggle({name = "No recoil — visual", value = false, flag = "NoRecoil",
+        callback = function(v)
+            noRecoilEnabled = v
+            if not v then restoreNoRecoil() end
+            setNoRecoilStatus(v and "Waiting for a supported weapon" or "Off")
+        end})
+    noRecoilConsole = weapons:CreateConsole({name = "Recoil status", height = 50, text = noRecoilStatus})
     weapons:CreateToggle({name = "Shoot through walls / vehicles — guns", value = false,
         flag = "WallPenetration", callback = function(v) M.wallPenetration = v end})
     weapons:CreateSlider({name = "Wall / vehicle penetration strength", range = {1, 5000}, increment = 25,
@@ -1381,6 +1455,13 @@ local function initialize()
         if M.stopped then return end
         if window.unloaded then M.stop(); return end
         applyCameraSettings()
+        local recoilOK, recoilError = pcall(applyNoRecoil)
+        if not recoilOK then
+            noRecoilEnabled = false
+            pcall(restoreNoRecoil)
+            setNoRecoilStatus("Failed: " .. tostring(recoilError))
+            if noRecoilToggle then noRecoilToggle:Set(false, true) end
+        end
         local start = os.clock()
         espElapsed += dt; aimElapsed += dt; statusElapsed += dt
         local ok, err = pcall(function()
