@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.26"
+local SCRIPT_VERSION = "v1.0.27"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -873,8 +873,12 @@ local function applyNoWeaponSway()
             viewmodel = viewmodelRoot(),
             swayJoint = nil,
             swayJointOriginalC0 = nil,
+            swayJointLockC0 = nil,
             viewmodelRootPart = nil,
             viewmodelRootOffset = nil,
+            adsState = type(environment.Aiming) == "boolean" and environment.Aiming or false,
+            adsTransitionUntil = 0,
+            updatePose = nil,
             renderLockName = "Remastered94_NoWeaponSway",
         }
         do
@@ -890,6 +894,37 @@ local function applyNoWeaponSway()
             if clone and clone:IsA("Motor6D") then
                 binding.swayJoint = clone
                 binding.swayJointOriginalC0 = clone.C0
+                binding.swayJointLockC0 = clone.C0
+            end
+        end
+        -- ADS uses the same AnimBase root that carries camera sway. Let ACS
+        -- complete its short aim/un-aim tween, then capture and lock the new
+        -- pose. This preserves ADS while still removing sway in both poses.
+        binding.updatePose = function()
+            local now = os.clock()
+            local aiming = type(binding.environment.Aiming) == "boolean"
+                and binding.environment.Aiming or false
+            if aiming ~= binding.adsState then
+                binding.adsState = aiming
+                binding.adsTransitionUntil = now + (aiming and 0.35 or 0.25)
+                binding.viewmodelRootOffset = nil
+                binding.swayJointLockC0 = nil
+            end
+            if now < binding.adsTransitionUntil then return end
+            local camera = workspace.CurrentCamera
+            if binding.viewmodelRootPart and binding.viewmodelRootPart.Parent
+                and camera and not binding.viewmodelRootOffset then
+                binding.viewmodelRootOffset = camera.CFrame:ToObjectSpace(binding.viewmodelRootPart.CFrame)
+            end
+            if binding.swayJoint and binding.swayJoint.Parent and not binding.swayJointLockC0 then
+                binding.swayJointLockC0 = binding.swayJoint.C0
+            end
+            if binding.swayJoint and binding.swayJoint.Parent and binding.swayJointLockC0 then
+                binding.swayJoint.C0 = binding.swayJointLockC0
+            end
+            if binding.viewmodelRootPart and binding.viewmodelRootPart.Parent
+                and binding.viewmodelRootOffset and camera then
+                binding.viewmodelRootPart.CFrame = camera.CFrame * binding.viewmodelRootOffset
             end
         end
         binding.swayOriginal = binding.sway and binding.sway.accelerate or nil
@@ -905,16 +940,8 @@ local function applyNoWeaponSway()
                 RunService:BindToRenderStep(binding.renderLockName,
                     Enum.RenderPriority.Last.Value + 100, function()
                         if noWeaponSwayEnabled and not M.stopped
-                            and binding.swayJoint and binding.swayJoint.Parent then
-                            binding.swayJoint.C0 = binding.swayJointOriginalC0
-                        end
-                        if noWeaponSwayEnabled and not M.stopped
-                            and binding.viewmodelRootPart and binding.viewmodelRootPart.Parent
-                            and binding.viewmodelRootOffset then
-                            local camera = workspace.CurrentCamera
-                            if camera then
-                                binding.viewmodelRootPart.CFrame = camera.CFrame * binding.viewmodelRootOffset
-                            end
+                            and binding.updatePose then
+                            binding.updatePose()
                         end
                     end)
             end)
@@ -947,20 +974,8 @@ local function applyNoWeaponSway()
                                 previousCallback = hookfunction(candidate, newcclosure(function(...)
                                     local result = previousCallback(...)
                                     if noWeaponSwayEnabled and not M.stopped
-                                        and binding.swayJoint and binding.swayJoint.Parent then
-                                        pcall(function()
-                                            binding.swayJoint.C0 = binding.swayJointOriginalC0
-                                        end)
-                                    end
-                                    if noWeaponSwayEnabled and not M.stopped
-                                        and binding.viewmodelRootPart and binding.viewmodelRootPart.Parent
-                                        and binding.viewmodelRootOffset then
-                                        local camera = workspace.CurrentCamera
-                                        if camera then
-                                            pcall(function()
-                                                binding.viewmodelRootPart.CFrame = camera.CFrame * binding.viewmodelRootOffset
-                                            end)
-                                        end
+                                        and binding.updatePose then
+                                        pcall(binding.updatePose)
                                     end
                                     return result
                                 end))
