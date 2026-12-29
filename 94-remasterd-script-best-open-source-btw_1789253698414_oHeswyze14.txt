@@ -278,8 +278,11 @@ local function getMuzzleFrame(tool)
     if handle and handle:IsA("BasePart") and tool and tool.Name == "RPG-22"
         and camera and (handle.Position - camera.CFrame.Position):Dot(camera.CFrame.LookVector) <= 0 then
         local aimPart = model and model:FindFirstChild("AimPart", true)
-        local previewPart = aimPart and aimPart:IsA("BasePart") and aimPart or handle
-        local direction = previewPart.CFrame.LookVector
+        local rocketPart = model and model:FindFirstChild("Rocket1", true)
+        local previewPart = rocketPart and rocketPart:IsA("BasePart") and rocketPart
+            or aimPart and aimPart:IsA("BasePart") and aimPart or handle
+        local directionPart = aimPart and aimPart:IsA("BasePart") and aimPart or handle
+        local direction = directionPart.CFrame.LookVector
         local relative = camera.CFrame:PointToObjectSpace(previewPart.Position)
         local position = camera.CFrame:PointToWorldSpace(Vector3.new(
             math.clamp(relative.X, -2, 2), math.clamp(relative.Y, -2, 2), -5))
