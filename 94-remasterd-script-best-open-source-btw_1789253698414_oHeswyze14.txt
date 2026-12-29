@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.37"
+local SCRIPT_VERSION = "v1.0.30"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -272,19 +272,16 @@ local function getMuzzleFrame(tool)
         if toolHandle and toolHandle:IsA("BasePart") then handle = toolHandle end
     end
     local camera = workspace.CurrentCamera
-    if handle and handle:IsA("BasePart") then
-        -- First-person viewmodels can be rendered behind the camera after a
-        -- launcher finishes arming. In that state the handle's world-space
-        -- axis is an animation artifact and can point outside the viewport.
-        -- Keep the origin near the muzzle plane but use the camera's aim axis,
-        -- which is the direction ACS uses for the player's shot.
-        if camera and (handle.Position - camera.CFrame.Position):Dot(camera.CFrame.LookVector) <= 0 then
-            local direction = camera.CFrame.LookVector
-            local position = camera.CFrame.Position + direction * 0.5
-            return CFrame.new(position, position + direction), "muzzle/handle (camera corrected)"
-        end
-        return handle.CFrame, "muzzle/handle"
+    -- RPG-22's first-person Handle moves behind the camera after its arming
+    -- animation. Use a temporary camera-facing preview origin for this tool
+    -- only; all other weapons keep the v1.0.30 muzzle path unchanged.
+    if handle and handle:IsA("BasePart") and tool and tool.Name == "RPG-22"
+        and camera and (handle.Position - camera.CFrame.Position):Dot(camera.CFrame.LookVector) <= 0 then
+        local direction = camera.CFrame.LookVector
+        local position = camera.CFrame.Position + direction * 0.5
+        return CFrame.new(position, position + direction), "RPG-22 camera preview"
     end
+    if handle and handle:IsA("BasePart") then return handle.CFrame, "muzzle/handle" end
     if camera then return camera.CFrame * CFrame.new(0, 0, -0.5), "camera fallback" end
     return nil
 end
@@ -893,16 +890,14 @@ local function currentShootEnvironment()
         or type(environment.Shoot) ~= "function" then return nil end
     return environment, client, weapon
 end
-local function currentBallisticsContext()
+local function currentRPG22BallisticsContext()
     local character = localPlayer.Character
     local weapon = character and character:FindFirstChildOfClass("Tool")
-    if not weapon then return nil, nil, nil end
+    if not weapon or weapon.Name ~= "RPG-22" then return nil, nil, nil end
     local saude = character and character:FindFirstChild("Saude")
     local client = saude and saude:FindFirstChild("ACS_Client")
     local environment
     if client then pcall(function() environment = getsenv(client) end) end
-    -- Launchers can briefly clear ACS.Equipped/Shoot during their equip
-    -- animation; the visualizer only needs the tool and ballistic settings.
     return type(environment) == "table" and environment or nil, client, weapon
 end
 local function updateBallisticsVisual()
@@ -911,7 +906,12 @@ local function updateBallisticsVisual()
         if not M.ballistics then setBallisticsStatus("Off") end
         return
     end
-    local environment, _, weapon = currentBallisticsContext()
+    local environment, client, weapon = currentShootEnvironment()
+    if not weapon then
+        -- RPG-22 briefly clears ACS.Equipped/Shoot during its arming
+        -- animation. Keep this fallback scoped to RPG-22 only.
+        environment, client, weapon = currentRPG22BallisticsContext()
+    end
     if not weapon then
         hideBallisticsLines()
         setBallisticsStatus("Equip a weapon")
@@ -950,22 +950,19 @@ local function updateBallisticsVisual()
     end
     local previous = muzzle.Position
     local drawn = 0
+    local stoppedAtImpact = false
     local hitInstance, hitPosition
-    local stoppedAtCollision = false
     for index = 1, segments do
         local t = duration * index / segments
         local nextPoint = muzzle.Position + muzzle.LookVector * speed * t + acceleration * (0.5 * t * t)
         if params then
             local hit = workspace:Raycast(previous, nextPoint - previous, params)
             if hit then
-                local targetModel = getBallisticTargetModel(hit.Instance)
-                if targetModel and not hitInstance then
+                if not hitInstance then
                     hitInstance, hitPosition = hit.Instance, hit.Position
                 end
-                if M.ballisticsCollision then
-                    nextPoint = hit.Position
-                    stoppedAtCollision = true
-                end
+                nextPoint = hit.Position
+                stoppedAtImpact = M.ballisticsCollision
             end
         end
         local fromPoint = camera:WorldToViewportPoint(previous)
@@ -973,9 +970,9 @@ local function updateBallisticsVisual()
         local line = ballisticLines[index]
         if not line then
             line = newDrawing("Line", {
-                Thickness = 3,
+                Thickness = 2,
                 Color = Color3.fromRGB(255, 205, 90),
-                Transparency = 1,
+                Transparency = 0.9,
             })
             ballisticLines[index] = line
         end
@@ -984,14 +981,12 @@ local function updateBallisticsVisual()
         line.Visible = fromPoint.Z > 0 and toPoint.Z > 0
         drawn += 1
         previous = nextPoint
-        if stoppedAtCollision then break end
+        if stoppedAtImpact then break end
     end
     for index = drawn + 1, #ballisticLines do ballisticLines[index].Visible = false end
     local hitName = updateBallisticHitBox(hitInstance, hitPosition, camera)
-    setBallisticsStatus(string.format("Active | %s | %.0f studs/s | drop %.2f | %d segments%s%s",
-        source, speed, acceleration.Magnitude, drawn,
-        stoppedAtCollision and " | stopped at collision" or "",
-        hitName and (" | hit " .. hitName) or ""))
+    setBallisticsStatus(string.format("Active | %s | %.0f studs/s | drop %.2f | %d segments%s",
+        source, speed, acceleration.Magnitude, drawn, hitName and (" | hit " .. hitName) or ""))
 end
 restoreNoRecoil = function()
     local binding = noRecoilBinding
@@ -1089,18 +1084,6 @@ local function applyNoWeaponSway()
     if not environment then
         restoreNoWeaponSway()
         setNoWeaponSwayStatus("Equip a supported weapon")
-        return
-    end
-    -- Launcher viewmodels have a separate arming/rocket animation chain.
-    -- Pinning AnimBase or its Clone joint breaks that chain and leaves only
-    -- the arms visible after the camera moves. Keep ACS's native launcher
-    -- animation intact; the sway toggle remains available for regular guns.
-    local settings = type(environment.Settings) == "table" and environment.Settings or nil
-    local launcher = string.find(string.upper(weapon.Name), "RPG", 1, true) ~= nil
-        or (settings and settings.ExplosionType == "RPG")
-    if launcher then
-        restoreNoWeaponSway()
-        setNoWeaponSwayStatus("Skipped for launcher animation")
         return
     end
     if noWeaponSwayBinding
