@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.28"
+local SCRIPT_VERSION = "v1.0.29"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -155,7 +155,7 @@ local M = {
     seen = 0, localShots = 0, redirected = 0, errors = 0, status = "Starting",
     lastError = "", lastTarget = "None", travelTime = 0, frameMs = 0,
     ballistics = false, ballisticsDuration = 2, ballisticsSegments = 32,
-    ballisticsCollision = true, ballisticSample = nil,
+    ballisticsCollision = true, ballisticsHitbox = true, ballisticSample = nil,
     enemyColor = Color3.fromRGB(255, 105, 105), allyColor = Color3.fromRGB(100, 200, 255)
 }
 env.Remastered94Toolkit = M
@@ -163,6 +163,7 @@ local connections, records, allDrawings = {}, {}, {}
 local window, dashboard, handler, original, wrapper
 local circle, targetDot
 local ballisticLines = {}
+local ballisticHitBox
 local ballisticsConsole
 local ballisticsStatus = "Off"
 local restoreFireControls = function() end
@@ -260,6 +261,7 @@ local function setBallisticsStatus(status)
 end
 local function hideBallisticsLines()
     for _, line in ipairs(ballisticLines) do line.Visible = false end
+    if ballisticHitBox then ballisticHitBox.Visible = false end
 end
 local function getMuzzleFrame(tool)
     local viewmodel = viewmodelRoot()
@@ -273,6 +275,56 @@ local function getMuzzleFrame(tool)
     local camera = workspace.CurrentCamera
     if camera then return camera.CFrame * CFrame.new(0, 0, -0.5), "camera fallback" end
     return nil
+end
+local function updateBallisticHitBox(instance, hitPosition, camera)
+    if not M.ballisticsHitbox or not instance or not camera then
+        if ballisticHitBox then ballisticHitBox.Visible = false end
+        return nil
+    end
+    local boxCFrame, boxSize
+    local model = instance:IsA("BasePart") and instance:FindFirstAncestorOfClass("Model") or nil
+    if model and model ~= localPlayer.Character then
+        local ok, cf, size = pcall(function() return model:GetBoundingBox() end)
+        if ok then boxCFrame, boxSize = cf, size end
+    elseif instance:IsA("BasePart") then
+        boxCFrame, boxSize = instance.CFrame, instance.Size
+    end
+    if not boxCFrame or not boxSize then
+        boxCFrame, boxSize = CFrame.new(hitPosition), Vector3.new(4, 4, 4)
+    end
+    local minX, minY = math.huge, math.huge
+    local maxX, maxY = -math.huge, -math.huge
+    local visibleCorners = 0
+    for x = -1, 1, 2 do
+        for y = -1, 1, 2 do
+            for z = -1, 1, 2 do
+                local point = boxCFrame * Vector3.new(
+                    boxSize.X * 0.5 * x, boxSize.Y * 0.5 * y, boxSize.Z * 0.5 * z)
+                local projected = camera:WorldToViewportPoint(point)
+                if projected.Z > 0 then
+                    visibleCorners += 1
+                    minX, minY = math.min(minX, projected.X), math.min(minY, projected.Y)
+                    maxX, maxY = math.max(maxX, projected.X), math.max(maxY, projected.Y)
+                end
+            end
+        end
+    end
+    if visibleCorners == 0 or maxX - minX < 2 or maxY - minY < 2 then
+        if ballisticHitBox then ballisticHitBox.Visible = false end
+        return nil
+    end
+    if not ballisticHitBox then
+        ballisticHitBox = newDrawing("Square", {
+            Filled = true,
+            Thickness = 2,
+            Color = Color3.fromRGB(255, 115, 70),
+            Transparency = 0.28,
+        })
+    end
+    ballisticHitBox.Position = Vector2.new(minX, minY)
+    ballisticHitBox.Size = Vector2.new(maxX - minX, maxY - minY)
+    ballisticHitBox.Visible = true
+    return model and model.Name or instance.Name
 end
 local function hideRecord(record)
     record.visible = false
@@ -824,7 +876,7 @@ local function updateBallisticsVisual()
     local segments = math.clamp(math.floor(tonumber(M.ballisticsSegments) or 32), 8, 64)
     local duration = math.clamp(tonumber(M.ballisticsDuration) or 2, 0.25, 5)
     local params
-    if M.ballisticsCollision then
+    if M.ballisticsCollision or M.ballisticsHitbox then
         params = RaycastParams.new()
         params.FilterType = Enum.RaycastFilterType.Exclude
         params.IgnoreWater = true
@@ -836,14 +888,18 @@ local function updateBallisticsVisual()
     local previous = muzzle.Position
     local drawn = 0
     local stoppedAtImpact = false
+    local hitInstance, hitPosition
     for index = 1, segments do
         local t = duration * index / segments
         local nextPoint = muzzle.Position + muzzle.LookVector * speed * t + acceleration * (0.5 * t * t)
         if params then
             local hit = workspace:Raycast(previous, nextPoint - previous, params)
             if hit then
+                if not hitInstance then
+                    hitInstance, hitPosition = hit.Instance, hit.Position
+                end
                 nextPoint = hit.Position
-                stoppedAtImpact = true
+                stoppedAtImpact = M.ballisticsCollision
             end
         end
         local fromPoint = camera:WorldToViewportPoint(previous)
@@ -865,8 +921,9 @@ local function updateBallisticsVisual()
         if stoppedAtImpact then break end
     end
     for index = drawn + 1, #ballisticLines do ballisticLines[index].Visible = false end
-    setBallisticsStatus(string.format("Active | %s | %.0f studs/s | drop %.2f | %d segments",
-        source, speed, acceleration.Magnitude, drawn))
+    local hitName = updateBallisticHitBox(hitInstance, hitPosition, camera)
+    setBallisticsStatus(string.format("Active | %s | %.0f studs/s | drop %.2f | %d segments%s",
+        source, speed, acceleration.Magnitude, drawn, hitName and (" | hit " .. hitName) or ""))
 end
 restoreNoRecoil = function()
     local binding = noRecoilBinding
@@ -1335,6 +1392,11 @@ local function initialize()
         callback = function(v) M.ballisticsSegments = v end})
     ballisticsTab:CreateToggle({name = "Stop at first collision", value = M.ballisticsCollision,
         flag = "BallisticsCollision", callback = function(v) M.ballisticsCollision = v end})
+    ballisticsTab:CreateToggle({name = "Highlight predicted impact", value = M.ballisticsHitbox,
+        flag = "BallisticsHitbox", callback = function(v)
+            M.ballisticsHitbox = v
+            if not v and ballisticHitBox then ballisticHitBox.Visible = false end
+        end})
     ballisticsConsole = ballisticsTab:CreateConsole({name = "Ballistics status", height = 60,
         text = ballisticsStatus})
     local damageTab = window:CreateTab({name = "Damage Test"})

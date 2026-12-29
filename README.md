@@ -1,6 +1,6 @@
 # 94 Remastered admin toolkit
 
-Current script release: **v1.0.28**
+Current script release: **v1.0.29**
 
 The script's `SCRIPT_VERSION` constant is the source of truth for the menu subtitle and configuration filename. Bump it for each release and create a matching Git tag.
 
@@ -43,3 +43,4 @@ Release v1.0.25 locks the observed `view_model.AnimBase.Clone` sway joint after 
 Release v1.0.26 also locks the residual `view_model.AnimBase` camera-relative root transform at a post-ACS render priority.
 Release v1.0.27 detects ACS `Aiming`, releases the lock during the aim/un-aim tween, then captures and locks the resulting ADS or hip-fire pose.
 Release v1.0.28 adds the Ballistics tab with a local shot-trajectory preview using the equipped gun’s muzzle, ACS bullet speed, drop/acceleration, collision stopping, and configurable duration/segments.
+Release v1.0.29 adds a filled predicted-impact box around the first player, vehicle, or world object intersected by the preview path.
