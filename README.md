@@ -1,6 +1,6 @@
 # 94 Remastered admin toolkit
 
-Current script release: **v1.0.24**
+Current script release: **v1.0.25**
 
 The script's `SCRIPT_VERSION` constant is the source of truth for the menu subtitle and configuration filename. Bump it for each release and create a matching Git tag.
 
@@ -39,3 +39,4 @@ Release v1.0.21 hooks ACS's `Wiggle.Wiggle` grip transform, the direct mouse-loo
 Release v1.0.22 suppresses ACS's direct `UserInputService:GetMouseDelta()` viewmodel input while No Weapon Sway is enabled, and restores the input hook on disable/unload or loadout changes.
 Release v1.0.23 uses a direct `UserInputService.GetMouseDelta` hook for executors that restrict metamethod APIs.
 Release v1.0.24 hooks the ACS mouse-look frame callback and reapplies the camera-relative viewmodel root after ACS updates, avoiding a competing render-phase pin.
+Release v1.0.25 locks the observed `view_model.AnimBase.Clone` sway joint after ACS updates instead of moving the whole viewmodel, preserving the weapon handle/muzzle chain.
