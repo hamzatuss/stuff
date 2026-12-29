@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.21"
+local SCRIPT_VERSION = "v1.0.22"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -817,6 +817,9 @@ restoreNoWeaponSway = function()
     local binding = noWeaponSwayBinding
     noWeaponSwayBinding = nil
     if not binding then return end
+    if binding.mouseHookOriginal and type(hookmetamethod) == "function" then
+        pcall(function() hookmetamethod(game, "__namecall", binding.mouseHookOriginal) end)
+    end
     local environment = binding.environment
     if not environment then return end
     if binding.walkingOriginal ~= nil and environment.Walking ~= binding.walkingOriginal then
@@ -857,11 +860,33 @@ local function applyNoWeaponSway()
             wiggleNoop = nil,
             springs = {},
             patches = {},
+            mouseHookOriginal = nil,
         }
         binding.swayOriginal = binding.sway and binding.sway.accelerate or nil
         binding.swayNoop = function(...) end
         if binding.sway and type(binding.swayOriginal) == "function" then
             binding.sway.accelerate = binding.swayNoop
+        end
+        -- ACS's main viewmodel loop applies mouse-look sway directly from
+        -- UserInputService:GetMouseDelta(), after the springs/Wiggle module.
+        -- Suppress only that call while this toggle is active; restore the
+        -- previous __namecall handler when the binding is removed.
+        if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function"
+            and type(newcclosure) == "function" then
+            local previousNamecall
+            local okHook, originalNamecall = pcall(function()
+                previousNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+                    if noWeaponSwayEnabled and not M.stopped and self == UIS
+                        and getnamecallmethod() == "GetMouseDelta" then
+                        return Vector2.zero
+                    end
+                    return previousNamecall(self, ...)
+                end))
+                return previousNamecall
+            end)
+            if okHook and type(originalNamecall) == "function" then
+                binding.mouseHookOriginal = originalNamecall
+            end
         end
         local wiggle = client:FindFirstChild("Wiggle")
         if wiggle and wiggle:IsA("ModuleScript") then
@@ -923,7 +948,10 @@ local function applyNoWeaponSway()
     end
     if noWeaponSwayBinding.walkingOriginal ~= nil then environment.Walking = false end
     for _, spring in ipairs(noWeaponSwayBinding.springs) do zeroRecoilSpring(spring) end
-    setNoWeaponSwayStatus("Active | ACS Wiggle mouse-look sway suppressed")
+    local hookActive = noWeaponSwayBinding.mouseHookOriginal ~= nil
+    setNoWeaponSwayStatus(hookActive
+        and "Active | ACS mouse-look delta suppressed"
+        or "Active | ACS visual sway springs suppressed")
 end
 stopAutoShoot = function(status)
     if autoShootActive and autoShootEnvironment and type(autoShootEnvironment.StopShooting) == "function" then

@@ -1,6 +1,6 @@
 # 94 Remastered admin toolkit
 
-Current script release: **v1.0.21**
+Current script release: **v1.0.22**
 
 The script's `SCRIPT_VERSION` constant is the source of truth for the menu subtitle and configuration filename. Bump it for each release and create a matching Git tag.
 
@@ -36,3 +36,4 @@ Release v1.0.18 moves that viewmodel fallback to `RenderPriority.Last` to avoid 
 Release v1.0.19 removes the conflicting viewmodel pin; the remaining sway hook will be replaced after live ACS callback inspection.
 Release v1.0.20 clears ACS's `viewmodel_artifical` and weapon-position springs, which were identified as the remaining mouse-look sway state.
 Release v1.0.21 hooks ACS's `Wiggle.Wiggle` grip transform, the direct mouse-look weapon-sway path.
+Release v1.0.22 suppresses ACS's direct `UserInputService:GetMouseDelta()` viewmodel input while No Weapon Sway is enabled, and restores the namecall hook on disable/unload or loadout changes.
