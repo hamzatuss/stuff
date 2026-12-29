@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.34"
+local SCRIPT_VERSION = "v1.0.35"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -948,7 +948,6 @@ local function updateBallisticsVisual()
     end
     local previous = muzzle.Position
     local drawn = 0
-    local stoppedAtImpact = false
     local hitInstance, hitPosition
     for index = 1, segments do
         local t = duration * index / segments
@@ -959,10 +958,6 @@ local function updateBallisticsVisual()
                 local targetModel = getBallisticTargetModel(hit.Instance)
                 if targetModel and not hitInstance then
                     hitInstance, hitPosition = hit.Instance, hit.Position
-                end
-                if M.ballisticsCollision and targetModel then
-                    nextPoint = hit.Position
-                    stoppedAtImpact = true
                 end
             end
         end
@@ -982,7 +977,6 @@ local function updateBallisticsVisual()
         line.Visible = fromPoint.Z > 0 and toPoint.Z > 0
         drawn += 1
         previous = nextPoint
-        if stoppedAtImpact then break end
     end
     for index = drawn + 1, #ballisticLines do ballisticLines[index].Visible = false end
     local hitName = updateBallisticHitBox(hitInstance, hitPosition, camera)
@@ -1454,7 +1448,7 @@ local function initialize()
     ballisticsTab:CreateSlider({name = "Trajectory segments", range = {8, 64}, increment = 4,
         value = M.ballisticsSegments, flag = "BallisticsSegments",
         callback = function(v) M.ballisticsSegments = v end})
-    ballisticsTab:CreateToggle({name = "Stop at first player / vehicle hit", value = M.ballisticsCollision,
+    ballisticsTab:CreateToggle({name = "Impact raycast (trajectory never stops)", value = M.ballisticsCollision,
         flag = "BallisticsCollision", callback = function(v) M.ballisticsCollision = v end})
     ballisticsTab:CreateToggle({name = "Highlight predicted impact", value = M.ballisticsHitbox,
         flag = "BallisticsHitbox", callback = function(v)
