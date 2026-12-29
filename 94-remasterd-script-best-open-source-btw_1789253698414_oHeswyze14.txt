@@ -4,7 +4,7 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local RS = game:GetService("ReplicatedStorage")
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.14"
+local SCRIPT_VERSION = "v1.0.15"
 assert(game.PlaceId == 3279760276, "This script is for '94 REMASTERED.")
 local env = getgenv()
 if env.Remastered94Toolkit and type(env.Remastered94Toolkit.stop) == "function" then
@@ -845,6 +845,7 @@ local function applyNoWeaponSway()
         local binding = {
             environment = environment, client = client, weapon = weapon,
             walkingOriginal = type(environment.Walking) == "boolean" and environment.Walking or nil,
+            springs = {},
             patches = {},
         }
         -- ACS uses this environment flag to gate the movement/viewmodel sway
@@ -864,16 +865,26 @@ local function applyNoWeaponSway()
                 environment[key] = false
             end
         end
+        -- Newer ACS loadouts omit `Walking` and drive the visible sway through
+        -- these camera springs instead. Keep the references and clear their
+        -- accumulated movement each frame as a compatible fallback.
+        for _, name in {"camera_x_spring", "camera_y_spring", "camera_z_spring"} do
+            if type(environment[name]) == "table" then
+                table.insert(binding.springs, environment[name])
+            end
+        end
         noWeaponSwayBinding = binding
     end
     -- If ACS exposes no movement flag, report it instead of silently claiming
     -- success. This keeps the toggle honest on unsupported loadouts.
-    if noWeaponSwayBinding.walkingOriginal == nil and #noWeaponSwayBinding.patches == 0 then
+    if noWeaponSwayBinding.walkingOriginal == nil
+        and #noWeaponSwayBinding.patches == 0 and #noWeaponSwayBinding.springs == 0 then
         setNoWeaponSwayStatus("No movement-sway hook found for this weapon")
         return
     end
     if noWeaponSwayBinding.walkingOriginal ~= nil then environment.Walking = false end
-    setNoWeaponSwayStatus("Active | movement weapon sway suppressed")
+    for _, spring in ipairs(noWeaponSwayBinding.springs) do zeroRecoilSpring(spring) end
+    setNoWeaponSwayStatus("Active | movement / viewmodel sway suppressed")
 end
 stopAutoShoot = function(status)
     if autoShootActive and autoShootEnvironment and type(autoShootEnvironment.StopShooting) == "function" then
